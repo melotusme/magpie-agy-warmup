@@ -136,6 +136,15 @@ test(
       assert.equal(readFileSync(path, "utf8"), data);
       await held.stop(true);
       service = serve(root, port, "test");
+      const base = "http://127.0.0.1:" + port;
+      const response = await fetch(base);
+      const csp = response.headers.get("content-security-policy");
+      assert.equal(csp.match(/connect-src ([^;]+)/)?.[1], base);
+      const status = (key) => fetch(base + "/status", {
+        method: "POST", headers: { Origin: "null", "x-agy-key": key },
+      });
+      assert.equal((await status("invalid")).status, 403);
+      assert.equal((await status("test")).status, 200);
       assert.equal(
         Object.keys(JSON.parse(readFileSync(path, "utf8")).schedules).length,
         1,

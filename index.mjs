@@ -311,13 +311,16 @@ export function serve(dir, port, token) {
       busy = false;
     }
   }
+  // WebKit gives the sandboxed plugin frame an opaque origin. Explicitly
+  // allow requests only to this listener, even when 'self' cannot match.
+  const origin = "http://127.0.0.1:" + port;
   const headers = {
     "Access-Control-Allow-Origin": "null",
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' wails: http://127.0.0.1:* http://localhost:* http://wails.localhost https://wails.localhost",
+      "default-src 'self'; connect-src " + origin + "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' wails: http://127.0.0.1:* http://localhost:* http://wails.localhost https://wails.localhost",
   };
   const json = (data, status = 200) => Response.json(data, { headers, status });
   const assets = {
@@ -326,7 +329,6 @@ export function serve(dir, port, token) {
     "/app.css": ["app.css", "text/css"],
     "/icon.svg": ["icon.svg", "image/svg+xml"],
   };
-  const origin = "http://127.0.0.1:" + port;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,

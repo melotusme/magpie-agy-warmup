@@ -10,33 +10,40 @@
     location.reload();
     return;
   }
-  const base = "http://127.0.0.1:" + Number(o.port || 3517) + "/";
+  const port = Number(o.port || 3517);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw Error("Invalid local service port");
+
+  // Magpie restricts the bootstrap document to connect-src 'self'.
+  // Navigate first. Only the local service page can fetch its own API.
+  const target = new URL("http://127.0.0.1:" + port + "/");
+  target.searchParams.set("theme", theme?.dark ? "dark" : "light");
+  target.hash = o.token;
   const msg = document.querySelector("#msg");
-  for (let i = 0; ; i++) {
-    if (i === 4) {
-      msg.textContent =
-        "等待本机服务启动，请检查端口 " +
-        Number(o.port || 3517) +
-        " 是否被占用。";
-      const retry = document.createElement("button");
-      retry.textContent = "重新连接";
-      retry.onclick = () => location.reload();
-      msg.after(retry);
+  const retry = document.createElement("button");
+  retry.textContent = "重新连接";
+  retry.hidden = true;
+  msg.after(retry);
+
+  const delays = [1500, 2500, 4000, 8000, 16000, 16000, 16000];
+  let timer;
+  function connect(attempt = 0) {
+    clearTimeout(timer);
+    retry.hidden = attempt === 0;
+    if (attempt > delays.length) {
+      msg.textContent = "未能打开 AGY 双池预热，请检查插件是否已启用及本机服务端口 " + port + "。";
+      return;
     }
-    try {
-      const res = await fetch(base + "health", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(600),
-      });
-      if (res.ok && (await res.json()).service === "agy-warmup") break;
-      throw Error();
-    } catch {
-      await new Promise((r) => setTimeout(r, Math.min(150 * 2 ** i, 3000)));
-    }
+    msg.textContent = attempt
+      ? "正在重试本机服务连接（" + attempt + "/" + delays.length + "）…"
+      : "正在打开 AGY 双池预热…";
+    // A successful navigation unloads this document and cancels its retries.
+    timer = setTimeout(() => connect(attempt + 1), delays[attempt] ?? 4000);
+    location.replace(target.href);
   }
-  location.replace(
-    base + "?theme=" + (theme?.dark ? "dark" : "light") + "#" + o.token,
-  );
+  retry.onclick = () => connect();
+  window.addEventListener("pagehide", () => clearTimeout(timer), { once: true });
+  connect();
 })().catch(
   () =>
     (document.querySelector("#msg").textContent =
