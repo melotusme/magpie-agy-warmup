@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AGY 双池预热</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="app.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="icon.svg" width="44" alt="" />
+        <div>
+          <h1>AGY 双池预热</h1>
+          <small>本机 agy · 跟随当前登录账号</small>
+        </div>
+        <button id="refresh">刷新额度</button>
+      </header>
+      <section class="hero">
+        <div>
+          <label class="switch"
+            ><input type="checkbox" role="switch" id="auto" /><i></i
+            ><b>自动预热</b></label
+          >
+          <p id="summary">连接本机服务中…</p>
+        </div>
+        <button class="primary" id="both">手动预热双池</button>
+      </section>
+      <div class="meta"><small id="stamp"></small><small>本机时间</small></div>
+      <div class="grid"></div>
+      <template id="card"
+        ><article>
+          <div class="line">
+            <h2></h2>
+            <label class="switch"
+              ><input type="checkbox" role="switch" /><i></i>自动</label
+            >
+          </div>
+          <p class="desc"></p>
+          <div class="line">
+            <strong></strong><small>五小时剩余</small
+            ><small class="status"></small>
+          </div>
+          <progress max="1"></progress>
+          <div class="line">
+            <span
+              tabindex="0"
+              data-tip="AGY 返回的本轮 5 小时额度重置时间。空闲时该时间可能随查询向后移动。"
+              >窗口重置</span
+            ><b class="reset"></b>
+          </div>
+          <div class="line">
+            <span
+              tabindex="0"
+              data-tip="同一额度池内所有模型共享的每周剩余额度。周额度用完后会跳过预热。"
+              >本周剩余</span
+            ><b class="week"></b>
+          </div>
+          <div class="line"><span>上次预热</span><b class="last"></b></div>
+          <p class="result"></p>
+          <button class="manual"></button></article
+      ></template>
+      <div id="message" role="status"></div>
+      <details>
+        <summary>预热模型与跨设备配置</summary>
+        <p>
+          只同步模型名称和两个分池开关。拉取后先预览，再保存到本机。自动预热总开关由本机独立控制。
+        </p>
+        <form>
+          <label
+            >Gemini 模型<input
+              id="gemini"
+              required
+              pattern="gemini-[a-z0-9.\-]+" /></label
+          ><label
+            >Claude 模型<input
+              id="claude"
+              required
+              pattern="claude-[a-z0-9.\-]+"
+          /></label>
+          <p>可在终端用 agy models 核对可用模型。分池开关在卡片上直接生效。</p>
+          <div id="preview"></div>
+          <footer>
+            <button type="button" id="pull">从 GitHub 拉取预设</button
+            ><button type="button" id="publish">发布已保存预设</button
+            ><button type="button" id="restore">取消修改</button
+            ><button class="primary">保存到本机</button>
+          </footer>
+        </form>
+      </details>
+      <p class="note">
+        Magpie
+        运行时，自动模式只在五小时窗口空闲且周额度可用时发送。手动操作会立即尝试一次，即使窗口已经开启。每次请求都会消耗真实额度。多台电脑使用同一账号时，建议只在一台开启自动预热。
+      </p>
+      <dialog>
+        <h2>确认操作</h2>
+        <p id="confirmText"></p>
+        <footer>
+          <button id="cancel">取消</button
+          ><button id="confirm" class="primary">确认</button>
+        </footer>
+      </dialog>
+      <div id="tip" hidden></div>
+    </main>
+  </body>
+</html>

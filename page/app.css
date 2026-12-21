@@ -1,0 +1,288 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f6f5;
+  --panel: #fff;
+  --ink: #182b2b;
+  --muted: #56686a;
+  --line: #dce4e3;
+  --teal: #11695c;
+  --wash: #e1f3ed;
+  --accent: var(--teal);
+}
+:root.dark {
+  color-scheme: dark;
+  --bg: #14191a;
+  --panel: #1e2527;
+  --ink: #e7f4f0;
+  --muted: #afc2c3;
+  --line: #384446;
+  --teal: #80dfc8;
+  --wash: #193833;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    14px/1.55 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main {
+  max-width: 920px;
+  margin: auto;
+  padding: clamp(14px, 4vw, 36px);
+}
+header,
+.hero,
+.meta,
+.line,
+footer,
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header button,
+.line > :last-child,
+.meta > :last-child {
+  margin-left: auto;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 21px;
+}
+h2 {
+  font-size: 18px;
+}
+small,
+p,
+.line span {
+  color: var(--muted);
+  font-size: 13px;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  padding: 8px 13px;
+}
+button,
+summary,
+.switch {
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--teal);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.primary {
+  background: #126958;
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+}
+.hero,
+article,
+details,
+dialog {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: 20px;
+}
+.hero {
+  background: var(--wash);
+  border-color: transparent;
+  justify-content: space-between;
+  margin: 24px 0 15px;
+  flex-wrap: wrap;
+}
+.hero p {
+  margin-top: 6px;
+}
+.hero b {
+  font-size: 16px;
+}
+.switch {
+  position: relative;
+  gap: 8px;
+  font-size: 13px;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+}
+i {
+  width: 34px;
+  height: 20px;
+  background: #798588;
+  border-radius: 20px;
+  padding: 3px;
+}
+.switch input:focus-visible + i {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+i:after {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+}
+input:checked + i {
+  background: #12735f;
+}
+input:checked + i:after {
+  transform: translateX(14px);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+  gap: 16px;
+  margin-top: 10px;
+}
+article {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+article + article {
+  --accent: #b95a31;
+}
+.dark article + article {
+  --accent: #f4a880;
+}
+h2 {
+  color: var(--accent);
+}
+strong {
+  font-size: 32px;
+  letter-spacing: -1px;
+}
+.desc {
+  margin: 4px 0 14px;
+  overflow-wrap: anywhere;
+}
+.line {
+  margin: 4px 0;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.line b {
+  font-size: 13px;
+  font-weight: 550;
+}
+progress {
+  width: 100%;
+  height: 7px;
+  appearance: none;
+  border: none;
+  margin: 0 0 18px;
+  background: var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+}
+progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.manual {
+  margin-top: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+.result {
+  margin: 4px 0 14px;
+  min-height: 21px;
+  overflow-wrap: anywhere;
+}
+#message {
+  padding: 12px 0;
+  color: var(--teal);
+  min-height: 45px;
+}
+#message.error {
+  color: #d76b39;
+}
+details p,
+form label,
+.note {
+  display: block;
+  margin-top: 14px;
+}
+summary {
+  font-weight: 600;
+}
+form input {
+  width: 100%;
+  margin-top: 4px;
+}
+footer {
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+footer .primary {
+  margin-left: auto;
+}
+dialog {
+  width: min(400px, 94vw);
+  color: inherit;
+}
+dialog p,
+#preview {
+  margin-top: 12px;
+}
+dialog::backdrop {
+  background: #10202566;
+}
+[data-tip] {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+#tip {
+  position: fixed;
+  max-width: min(280px, 90vw);
+  border-radius: 9px;
+  background: #102a2c;
+  color: white;
+  padding: 9px 12px;
+  box-shadow: 0 3px 14px #0002;
+  pointer-events: none;
+  font-size: 13px;
+}
+@media (max-width: 460px) {
+  header img {
+    display: none;
+  }
+  h1 {
+    font-size: 18px;
+  }
+  .hero button {
+    width: 100%;
+  }
+  button {
+    padding: 8px 10px;
+  }
+}

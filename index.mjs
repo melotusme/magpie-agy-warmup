@@ -1,0 +1,263 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import {
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  statSync,
+  existsSync,
+} from "node:fs";
+import { join, delimiter } from "node:path";
+import { homedir } from "node:os";
+import { cycle, preset, pools } from "./engine.mjs";
+
+const file = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const defaults = preset(JSON.parse(file("preset.json")));
+const repo = "melotusme/magpie-agy-warmup";
+const exec = promisify(execFile);
+const env = {
+  ...process.env,
+  PATH: [
+    process.env.PATH,
+    join(homedir(), ".local", "bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+  ]
+    .filter(Boolean)
+    .join(delimiter),
+};
+async function pull() {
+  try {
+    const { stdout } = await exec(
+      "gh",
+      [
+        "api",
+        "repos/" + repo + "/contents/preset.json?ref=main",
+        "-H",
+        "Accept: application/vnd.github.raw+json",
+      ],
+      { env, timeout: 12000 },
+    );
+    return preset(JSON.parse(stdout));
+  } catch {
+    const r = await fetch(
+      "https://raw.githubusercontent.com/" + repo + "/main/preset.json",
+      { signal: AbortSignal.timeout(10000) },
+    );
+    if (!r.ok) throw Error();
+    return preset(await r.json());
+  }
+}
+async function publish(settings) {
+  const endpoint = "repos/" + repo + "/contents/preset.json";
+  const gh = async (...args) =>
+    (
+      await exec("gh", ["api", "--hostname", "github.com", ...args], {
+        env,
+        timeout: 15000,
+      })
+    ).stdout;
+  const user = JSON.parse(await gh("user"));
+  if (user.login.toLowerCase() !== repo.split("/")[0]) throw Error();
+  const current = JSON.parse(await gh(endpoint + "?ref=main"));
+  const config = preset(settings);
+  if (
+    JSON.stringify(
+      preset(JSON.parse(Buffer.from(current.content, "base64"))),
+    ) === JSON.stringify(config)
+  )
+    return "GitHub 预设已是最新";
+  const content = Buffer.from(JSON.stringify(config, null, 2) + "\n").toString(
+    "base64",
+  );
+  await gh(
+    endpoint,
+    "--method",
+    "PUT",
+    "-f",
+    "branch=main",
+    "-f",
+    "message=Update AGY warmup preset",
+    "-f",
+    "sha=" + current.sha,
+    "-f",
+    "content=" + content,
+    "-f",
+    "committer[name]=" + user.login,
+    "-f",
+    "committer[email]=" +
+      user.id +
+      "+" +
+      user.login +
+      "@users.noreply.github.com",
+  );
+  return "已发布到公开仓库，其他电脑可以拉取";
+}
+let running;
+export function serve(dir, port, token) {
+  const folder = join(dir, "agy-warmup"),
+    cwd = join(folder, "empty"),
+    path = join(folder, "state.json");
+  mkdirSync(cwd, { recursive: true, mode: 0o700 });
+  function marker() {
+    try {
+      return statSync(join(dir, "agy-switched-at")).mtimeMs;
+    } catch {
+      return 0;
+    }
+  }
+  async function run(...args) {
+    try {
+      const { stdout } = await exec("agy", args, {
+        env,
+        cwd,
+        timeout: 95000,
+        maxBuffer: 1024 * 1024,
+      });
+      const obj = JSON.parse(stdout);
+      if (obj.status === "SUCCESS") return obj;
+    } catch {}
+    throw Error("无法读取 agy，请检查安装、登录和网络");
+  }
+  const s = existsSync(path)
+    ? JSON.parse(readFileSync(path, "utf8"))
+    : { enabled: false, config: defaults, rows: {} };
+  s.config = preset(s.config);
+  function save() {
+    writeFileSync(path + ".tmp", JSON.stringify(s), { mode: 0o600 });
+    renameSync(path + ".tmp", path);
+  }
+  let busy = false,
+    retry = 0;
+  async function act(cmd, data) {
+    if (busy) throw Error("上一次操作仍在进行");
+    busy = true;
+    try {
+      if (cmd === "settings") {
+        const cfg = preset(data.config);
+        if (typeof data.enabled !== "boolean") throw Error("无效的开关");
+        s.config = cfg;
+        s.enabled = data.enabled;
+        for (const r of Object.values(s.rows)) r.next = 0;
+        save();
+        return "已保存本机设置";
+      }
+      if (cmd === "publish") {
+        try {
+          return await publish(s.config);
+        } catch {
+          throw Error("发布失败，请确认 gh 已登录仓库所有者并有写入权限。");
+        }
+      }
+      if (cmd === "pull") {
+        try {
+          return await pull();
+        } catch {
+          throw Error("拉取失败，请检查网络或 GitHub CLI 登录");
+        }
+      }
+      const result = await cycle(s, cmd, { run, save, marker });
+      if (result !== undefined) {
+        s.error = "";
+        save();
+        retry = 0;
+      }
+      return result || "额度已更新";
+    } catch (e) {
+      if (!["settings", "pull", "publish"].includes(cmd)) {
+        retry = Date.now() + 180000;
+        s.error = "额度读取失败，检查 agy usage --json 或登录状态。";
+        save();
+        throw Error(s.error);
+      }
+      throw e;
+    } finally {
+      busy = false;
+    }
+  }
+  const headers = {
+    "Access-Control-Allow-Origin": "null",
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy":
+      "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' wails: http://127.0.0.1:* http://localhost:* http://wails.localhost https://wails.localhost",
+  };
+  const json = (data, status = 200) => Response.json(data, { headers, status });
+  const assets = {
+    "/": ["app.html", "text/html"],
+    "/app.js": ["app.js", "text/javascript"],
+    "/app.css": ["app.css", "text/css"],
+    "/icon.svg": ["icon.svg", "image/svg+xml"],
+  };
+  const origin = "http://127.0.0.1:" + port;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    idleTimeout: 240,
+    reusePort: false,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (req.headers.get("host") !== url.host || url.origin !== origin)
+        return json({}, 403);
+      if (url.pathname === "/health") return json({ ok: true });
+      if (Object.hasOwn(assets, url.pathname) && req.method === "GET") {
+        const [name, type] = assets[url.pathname];
+        return new Response(file("page/" + name), {
+          headers: { ...headers, "Content-Type": type + "; charset=utf-8" },
+        });
+      }
+      if (req.headers.get("origin") === "null" && req.method === "OPTIONS") {
+        return new Response(null, {
+          headers: {
+            "Access-Control-Allow-Origin": "null",
+            "Access-Control-Allow-Methods": "POST",
+            "Access-Control-Allow-Headers": "x-agy-key,content-type",
+          },
+        });
+      }
+      if (
+        req.headers.get("x-agy-key") !== token ||
+        req.method !== "POST" ||
+        ![origin, "null"].includes(req.headers.get("origin"))
+      )
+        return json({}, 403);
+      if (url.pathname === "/status")
+        return json({ ...s, busy, changed: s.key !== marker(), defaults });
+      const cmd = url.pathname.slice(1);
+      if (
+        ![...pools, "both", "refresh", "settings", "pull", "publish"].includes(
+          cmd,
+        )
+      )
+        return json({}, 404);
+      try {
+        return json({ result: await act(cmd, await req.json()) });
+      } catch (e) {
+        return json({ error: e.message }, 400);
+      }
+    },
+  });
+  const timer = setInterval(() => {
+    if (s.enabled && !busy && Date.now() >= retry) act("tick").catch(() => {});
+  }, 30000);
+  return {
+    stop() {
+      clearInterval(timer);
+      server.stop(true);
+    },
+  };
+}
+export default {
+  id: "magpie-agy-warmup",
+  async server(input, o = {}) {
+    if (!running && /^[a-f0-9]{64}$/.test(o.token))
+      running = serve(
+        input?.directory || join(homedir(), ".config", "magpie"),
+        Number(o.port || 3517),
+        o.token,
+      );
+    return {};
+  },
+};
