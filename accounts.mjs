@@ -83,14 +83,14 @@ export function monitor({ list, query, save, state, marker, plan }) {
   function cards() {
     return list().map(({ home, valid, ...a }) => {
       let snapshot = cache[a.id] || {};
-      if (
-        a.current &&
-        state.key === marker() &&
-        state.checked >= (snapshot.checked || 0) &&
-        state.checked &&
-        state.owner === a.id
-      ) {
-        snapshot = { ...snapshot, rows: state.rows, checked: state.checked };
+      const job = state.jobs?.[a.id];
+      if (job?.checked && job.checked >= (snapshot.checked || 0)) {
+        snapshot = {
+          ...snapshot,
+          rows: job.rows,
+          checked: job.checked,
+          failed: snapshot.failed > job.checked ? snapshot.failed : 0,
+        };
       }
       return { ...a, ...snapshot, valid, refreshing: jobs.has(a.id) };
     });
@@ -233,7 +233,7 @@ export function probeTier(env, cwd) {
     });
     send(1, "initialize", {
       protocolVersion: 1,
-      clientInfo: { name: "agy-warmup", version: "1.1.0" },
+      clientInfo: { name: "agy-warmup", version: "1.2.0" },
       clientCapabilities: {
         terminal: false,
         fs: { readTextFile: false, writeTextFile: false },

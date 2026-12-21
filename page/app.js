@@ -11,7 +11,8 @@ document.documentElement.classList.toggle(
 );
 const names = { gemini: "Gemini", claude: "Claude" };
 
-let state,
+let target,
+  state,
   working = false,
   pending,
   preview;
@@ -53,25 +54,46 @@ function edit(config) {
   $("#preview").textContent = preview
     ? "预设待保存 · " +
       Object.keys(names)
-        .map((k) => names[k] + (config[k + "Auto"] ? " 自动开" : " 自动关"))
+        .map((k) => names[k] + " " + describeRule(template(config)[k]))
         .join(" / ")
     : "";
 }
 function render() {
   $("#auto").checked = state.enabled;
   $("#summary").textContent = state.enabled
-    ? "仅预热当前 AGY 账号 · 五小时窗口空闲时触发"
+    ? "按各账号计划执行 · 仅在 Magpie 运行期间生效"
     : "已暂停 · 仍可手动预热当前账号";
   for (const k in names) {
     const q = state.rows[k],
       box = $("#controls-" + k);
-    box.querySelector("input").checked = state.config[k + "Auto"];
+    const current = state.accounts.find((a) => a.current);
+    box.querySelector("b").textContent = "当前 " + names[k];
+    box.querySelector("button").disabled = !current?.on;
     box.querySelector("small").textContent =
       state.config[k] +
+      " · " +
+      (current ? describeRule(current.schedule[k]) : "未识别账号") +
       (q?.at ? " · " + date(q.at) + " " + q.mode + " " + q.result : "");
   }
   accounts.update(state.accounts);
+  eventsList.update(
+    state.history.map((x) => ({
+      ...x,
+      checked: x.at,
+      plan: names[x.pool],
+      user: state.accounts.find((a) => a.id === x.id)?.user || "已移除账号",
+    })),
+  );
+  $("#shared").textContent =
+    "本机模板 · " +
+    Object.keys(names)
+      .map((k) => names[k] + " " + describeRule(template(state.config)[k]))
+      .join(" / ");
   lock(working || state.busy);
+  if (!state.accounts.some((a) => a.current && a.on && a.valid))
+    document
+      .querySelectorAll(".poolControls button,#both")
+      .forEach((b) => (b.disabled = true));
 }
 async function action(cmd, data) {
   if (working) return;
@@ -100,10 +122,16 @@ async function action(cmd, data) {
 function settings(config, enabled = state.enabled, saveModels = false) {
   return action("settings", { config, enabled, saveModels });
 }
-function ask(k) {
+function ask(k, id) {
+  target = state.accounts.find(
+    (a) => a.id === (id || state.accounts.find((a) => a.current)?.id),
+  );
+  if (!target) return message("找不到当前账号", true);
   pending = k;
   $("#confirmText").textContent =
-    "向当前账号的 " +
+    "向 " +
+    target.user +
+    " 的 " +
     (names[k] || "Gemini 和 Claude") +
     " 各发送一条短请求，消耗真实额度。额度用尽的池会跳过。";
   $("dialog").showModal();
@@ -112,14 +140,8 @@ for (const k in names) {
   const box = document.createElement("div");
   box.id = "controls-" + k;
   box.innerHTML =
-    '<label class="switch"><input type="checkbox" role="switch"><i></i>' +
-    names[k] +
-    " 自动</label><small></small><button>手动预热 " +
-    names[k] +
-    "</button>";
+    "<b></b><small></small><button>手动预热 " + names[k] + "</button>";
   $(".poolControls").append(box);
-  box.querySelector("input").onchange = (e) =>
-    settings({ ...state.config, [k + "Auto"]: e.target.checked });
   box.querySelector("button").onclick = () => ask(k);
 }
 $("#auto").onchange = (e) => settings(state.config, e.target.checked);
@@ -127,7 +149,7 @@ $("#both").onclick = () => ask("both");
 $("#cancel").onclick = () => $("dialog").close();
 $("#confirm").onclick = () => {
   $("dialog").close();
-  action(pending);
+  action(pending, pending === "publish" ? {} : { id: target.id });
 };
 $("#refresh").onclick = () => refreshAccounts();
 $("#publish").onclick = () => {
@@ -189,6 +211,10 @@ async function update() {
     message("连接失败，请从本机 Magpie 重新打开插件。", true);
   }
 }
+const nav = $("#accounts nav").cloneNode(true);
+for (const el of nav.querySelectorAll("[id]")) el.id = "h" + el.id;
+$("#events").append(nav);
+const eventsList = cardList("agy.history.v1", null, true);
 const accounts = cardList("agy.accounts.v1", refreshAccounts);
 lock(true);
 update();
@@ -315,6 +341,29 @@ function card(root, a, refresh) {
   }
   if (!count)
     add(box, "p", "none", a.refreshing ? "正在读取额度…" : "暂无额度数据");
+  const plans = add(box, "div", "planlines");
+  add(plans, "small", "planhead", "下次预热检查 · 本机时间");
+  for (const k in names) {
+    const line = add(plans, "div", "line");
+    const time = a.next[k];
+    const status =
+      a.paused ||
+      (!time
+        ? "已关闭"
+        : time <= Date.now()
+          ? "等待检查"
+          : date(time) + " · " + timeLeft(time).replace("后重置", "后"));
+    add(line, "small", "", names[k]);
+    const info = add(line, "b", "", status);
+    bindTip(
+      info,
+      describeRule(a.schedule[k]) +
+        " · " +
+        (time
+          ? "预计下次预热检查 " + stamp(time) + "，实际发送取决于当时额度。"
+          : status),
+    );
+  }
   const bottom = add(box, "div", "bottom");
   const note = add(
     bottom,
@@ -338,6 +387,11 @@ function card(root, a, refresh) {
       ? "请检查该账号在 Magpie 中的登录和验证状态，然后单独刷新。"
       : "未返回的窗口不会被记作零额度。刷新只查询 AGY，不切换账号，不发送模型提示词。",
   );
+  const planBtn = add(bottom, "button", "schedule", "预热计划");
+  planBtn.onclick = () => openPlan(a);
+  const manual = add(bottom, "button", "warm", "预热双池");
+  manual.disabled = !a.valid || !a.on;
+  manual.onclick = () => ask("both", a.id);
   const btn = add(
     bottom,
     "button",
@@ -350,7 +404,9 @@ function card(root, a, refresh) {
     refresh(a.id);
   };
 }
-function cardList(key, refresh) {
+function cardList(key, refresh, history = false) {
+  const find = (id) => document.getElementById((history ? "h" : "") + id);
+  const mode = history ? find("mode") : null;
   let items = [],
     page = 1,
     previous = "",
@@ -358,18 +414,18 @@ function cardList(key, refresh) {
   try {
     settings = JSON.parse(localStorage.getItem(key) || "{}");
   } catch {}
-  const size = $("#size"),
-    sort = $("#sort"),
-    dir = $("#dir"),
-    plan = $("#plan"),
-    filter = $("#filter"),
-    search = $("#search");
+  const size = find("size"),
+    sort = find("sort"),
+    dir = find("dir"),
+    plan = find("plan"),
+    filter = find("filter"),
+    search = find("search");
   size.value = settings.size || 20;
   sort.value = settings.sort || "current";
   let asc = !!settings.asc;
   function value(a, k) {
     if (k === "current") return +a.current;
-    if (["user", "plan", "checked"].includes(k)) return a[k];
+    if (["user", "plan", "checked", "status"].includes(k)) return a[k];
     const q = a.rows?.[k.replace("Week", "")];
     return k.endsWith("Week") ? q?.week?.left : q?.left;
   }
@@ -379,6 +435,17 @@ function cardList(key, refresh) {
     const term = search.value.toLowerCase().trim();
     const show = items
       .filter((a) => {
+        if (history)
+          return (
+            (!term ||
+              [a.user, a.model, a.reason]
+                .join(" ")
+                .toLowerCase()
+                .includes(term)) &&
+            (!plan.value || a.plan === plan.value) &&
+            (!filter.value || a.status === filter.value) &&
+            (!mode.value || a.mode === mode.value)
+          );
         const match = {
           current: a.current,
           on: a.on,
@@ -408,19 +475,24 @@ function cardList(key, refresh) {
       total = Math.max(1, Math.ceil(n / limit));
     page = Math.max(1, Math.min(page, total));
     const start = (page - 1) * limit;
-    const root = $(".grid");
+    const root = $(history ? ".records" : ".grid");
     root.replaceChildren();
-    for (const a of show.slice(start, start + limit)) card(root, a, refresh);
+    for (const a of show.slice(start, start + limit))
+      history ? historyRow(root, a) : card(root, a, refresh);
     if (!n)
       add(
         root,
         "p",
         "none",
-        items.length
-          ? "没有符合筛选条件的账号"
-          : "没有找到 AGY Google 账号，请检查 Magpie 的 agy-cli 登录。",
+        history
+          ? items.length
+            ? "没有符合条件的记录"
+            : "还没有执行记录"
+          : items.length
+            ? "没有符合筛选条件的账号"
+            : "没有找到 AGY Google 账号，请检查 Magpie 的 agy-cli 登录。",
       );
-    $("#range").textContent =
+    find("range").textContent =
       "第 " +
       (n ? start + 1 : 0) +
       "–" +
@@ -428,9 +500,9 @@ function cardList(key, refresh) {
       " 条，共 " +
       n +
       " 条";
-    $("#pages").textContent = page + " / " + total;
-    $("#first").disabled = $("#prev").disabled = page === 1;
-    $("#last").disabled = $("#next").disabled = page === total;
+    find("pages").textContent = page + " / " + total;
+    find("first").disabled = find("prev").disabled = page === 1;
+    find("last").disabled = find("next").disabled = page === total;
   }
   function change() {
     try {
@@ -443,6 +515,7 @@ function cardList(key, refresh) {
     draw();
   }
   for (const el of [size, sort, filter, plan]) el.onchange = change;
+  if (mode) mode.onchange = change;
   search.oninput = change;
   dir.onclick = () => {
     asc = !asc;
@@ -454,18 +527,19 @@ function cardList(key, refresh) {
     next: () => page + 1,
     last: () => Infinity,
   })) {
-    $("#" + id).onclick = () => {
+    find(id).onclick = () => {
       page = to();
       draw();
     };
   }
-  setInterval(
-    () =>
-      document
-        .querySelectorAll("[data-reset]")
-        .forEach((e) => (e.textContent = timeLeft(+e.dataset.reset))),
-    15000,
-  );
+  if (!history)
+    setInterval(
+      () =>
+        document
+          .querySelectorAll("[data-reset]")
+          .forEach((e) => (e.textContent = timeLeft(+e.dataset.reset))),
+      15000,
+    );
   return {
     update(rows) {
       const sig = Math.floor(Date.now() / 60000) + JSON.stringify(rows);
@@ -473,7 +547,7 @@ function cardList(key, refresh) {
       previous = sig;
       items = rows;
       const selected = plan.value;
-      plan.replaceChildren(new Option("所有套餐", ""));
+      plan.replaceChildren(new Option(history ? "全部池" : "所有套餐", ""));
       for (const name of new Set(items.map((a) => a.plan).filter(Boolean)))
         plan.add(new Option(name, name));
       if (items.some((a) => a.plan === selected)) plan.value = selected;
@@ -481,3 +555,146 @@ function cardList(key, refresh) {
     },
   };
 }
+function historyRow(root, a) {
+  const row = add(root, "div", "record");
+  add(row, "small", "", stamp(a.at));
+  add(row, "b", "", a.user);
+  const label = add(row, "span", "badge", a.plan + " · " + a.mode);
+  bindTip(label, a.model);
+  const result = add(
+    row,
+    "span",
+    a.status === "成功" ? "ok" : "",
+    a.status + " · " + a.reason,
+  );
+  bindTip(result, "记录的是本机请求结果，额度是否重置以 AGY 返回的窗口为准。");
+}
+function template(cfg) {
+  return (
+    cfg.schedule ||
+    Object.fromEntries(
+      Object.keys(names).map((k) => [
+        k,
+        { mode: cfg[k + "Auto"] ? "reset" : "off" },
+      ]),
+    )
+  );
+}
+function describeRule(r) {
+  if (!r || r.mode === "off") return "关闭";
+  const days = r.weekdays ? "工作日 " : "每天 ";
+  if (r.mode === "reset")
+    return days + (r.start ? r.start + "–" + r.end + " " : "") + "重置后";
+  return (
+    days +
+    r.times.join("、") +
+    (r.mode === "lead" ? " 使用前 " + r.lead + " 分钟" : " 定时")
+  );
+}
+const editor = $("#planner"),
+  forms = {};
+let editing;
+function openPlan(a) {
+  editing = a.id;
+  $("#who").textContent = a.user + " · " + (a.plan || "套餐未知");
+  $("#all").checked = $("#share").checked = false;
+  $("#feedback").textContent = "";
+  for (const k in names) forms[k].set(a.schedule[k]);
+  editor.showModal();
+}
+for (const k in names) {
+  const box = $("#poolForm").content.firstElementChild.cloneNode(true);
+  $("#fields").append(box);
+  const el = (cls) => box.querySelector("." + cls);
+  box.querySelector("legend").textContent = names[k];
+  const show = () => {
+    const mode = el("mode").value;
+    el("days").hidden = mode === "off";
+    el("range").hidden = mode !== "reset";
+    el("bounds").hidden = !el("limited").checked;
+    el("fixed").hidden = !["daily", "lead"].includes(mode);
+    el("early").hidden = mode !== "lead";
+    el("fixed").querySelector("span").textContent =
+      mode === "lead" ? "预计使用时间（逗号分隔）" : "预热时间（逗号分隔）";
+    el("hint").textContent =
+      mode === "reset"
+        ? "可跨午夜，结束时刻不执行。"
+        : mode === "lead"
+          ? "按使用日判断工作日，可提前到前一天。"
+          : mode === "daily"
+            ? "时间使用 24 小时制。"
+            : "仅保留手动预热。";
+  };
+  el("mode").onchange = el("limited").onchange = show;
+  forms[k] = {
+    set(r) {
+      el("mode").value = r.mode;
+      el("weekdays").checked = !!r.weekdays;
+      el("limited").checked = !!r.start;
+      el("start").value = r.start || "06:00";
+      el("end").value = r.end || "23:00";
+      el("times").value = r.times?.join(", ") || "06:00, 11:00, 16:00";
+      el("lead").value = r.lead || 60;
+      show();
+    },
+    get() {
+      const mode = el("mode").value;
+      const r = { mode, weekdays: el("weekdays").checked };
+      if (mode === "reset" && el("limited").checked) {
+        r.start = el("start").value;
+        r.end = el("end").value;
+        if (!r.start || !r.end || r.start === r.end)
+          throw Error("请设置不同的起止时间");
+      }
+      if (["daily", "lead"].includes(mode))
+        r.times = el("times")
+          .value.trim()
+          .split(/[,，\s]+/);
+      if (mode === "lead") r.lead = Number(el("lead").value);
+      return r;
+    },
+  };
+}
+for (const btn of document.querySelectorAll("[data-quick]"))
+  btn.onclick = () => {
+    const mode = btn.dataset.quick;
+    const rule =
+      mode === "work"
+        ? { mode: "reset", weekdays: true, start: "06:00", end: "23:00" }
+        : mode === "lead"
+          ? { mode, times: ["09:00"], lead: 60 }
+          : { mode };
+    for (const f of Object.values(forms)) f.set(rule);
+  };
+$("#copy").onclick = () => {
+  try {
+    forms.claude.set(forms.gemini.get());
+  } catch (e) {
+    $("#feedback").textContent = e.message;
+  }
+};
+$("#closePlan").onclick = () => editor.close();
+$("#useTemplate").onclick = () => {
+  for (const k in names) forms[k].set(template(state.config)[k]);
+};
+$("#savePlan").onclick = async () => {
+  const btn = $("#savePlan");
+  btn.disabled = true;
+  try {
+    const plan = { gemini: forms.gemini.get(), claude: forms.claude.get() };
+    const data = {
+      id: editing,
+      plan,
+      all: $("#all").checked,
+      share: $("#share").checked,
+    };
+    const response = await api("schedule", data);
+    editor.close();
+    message(response.result);
+    await update();
+  } catch (e) {
+    $("#feedback").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};

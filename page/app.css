@@ -454,3 +454,123 @@ progress::-moz-progress-bar {
     font-size: 11px;
   }
 }
+[hidden] {
+  display: none !important;
+}
+#planner {
+  width: min(735px, 96vw);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 22px;
+}
+#who {
+  overflow-wrap: anywhere;
+}
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 16px 0;
+}
+.quick button,
+.bottom button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+#fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+fieldset {
+  margin: 0;
+  border-radius: 12px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  padding: 14px 16px;
+  background: var(--bg);
+}
+legend {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--teal);
+}
+fieldset select,
+fieldset .times,
+.lead {
+  width: 100%;
+  margin: 4px 0;
+}
+fieldset label,
+fieldset small,
+#planner > label {
+  display: block;
+  margin-top: 10px;
+}
+.bounds {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+}
+.bounds input {
+  min-width: 0;
+  width: 46%;
+  padding: 6px;
+}
+input[type="checkbox"] {
+  accent-color: var(--teal);
+}
+.help {
+  margin: 14px 0;
+}
+.planlines {
+  margin-top: auto;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.planlines b {
+  font-size: 12px;
+  color: var(--teal);
+}
+.bottom {
+  margin: 0;
+  gap: 6px;
+}
+.bottom small {
+  flex-basis: 100%;
+  margin-bottom: 4px;
+}
+.bottom .reload {
+  margin-left: auto;
+}
+.schedule {
+  background: var(--wash);
+  color: var(--teal);
+  font-weight: 650;
+  border-color: transparent;
+}
+#log {
+  margin: 14px 0;
+}
+.record {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 11px 0;
+  overflow-wrap: anywhere;
+}
+.record .ok {
+  color: var(--teal);
+}
+.poolControls > div {
+  flex-wrap: wrap;
+}
+
+.planhead {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+}

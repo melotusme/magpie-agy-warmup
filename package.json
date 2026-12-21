@@ -1,7 +1,7 @@
 {
   "name": "magpie-agy-warmup",
-  "version": "1.1.0",
-  "description": "Warm Gemini and Claude quota windows with the current Antigravity CLI account",
+  "version": "1.2.0",
+  "description": "Warm Gemini and Claude quota windows with per-account Antigravity CLI schedules",
   "type": "module",
   "main": "index.mjs",
   "files": [
@@ -9,6 +9,7 @@
     "engine.mjs",
     "accounts.mjs",
     "startup.mjs",
+    "schedule.mjs",
     "preset.json",
     "page"
   ],
@@ -19,7 +20,7 @@
   ],
   "scripts": {
     "test": "node --test *.test.mjs",
-    "check": "node --check accounts.mjs && node --check startup.mjs && node --check index.mjs && node --check engine.mjs && node --check page/app.js && node --check page/boot.js"
+    "check": "node --check accounts.mjs && node --check schedule.mjs && node --check startup.mjs && node --check index.mjs && node --check engine.mjs && node --check page/app.js && node --check page/boot.js"
   },
   "magpie": {
     "name": "AGY Warmup",
@@ -40,8 +41,8 @@
       "port": 3517
     },
     "summary": {
-      "zh": "使用当前 agy 登录，手动或在五小时额度重置后预热 Gemini 与 Claude。发送短请求会消耗额度。",
-      "en": "Manual and automatic window warmup using the active local agy sign-in. Uses real quota."
+      "zh": "按 Google 账号和额度池设置定时、倒推或重置后预热。发送短请求会消耗额度。",
+      "en": "Manual and automatic window warmup using isolated local agy accounts. Uses real quota."
     }
   }
 }

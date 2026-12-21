@@ -1,3 +1,4 @@
+import { rules, allowed } from "./schedule.mjs";
 export const pools = ["gemini", "claude"];
 export const hour = 3600000;
 export function preset(x) {
@@ -12,6 +13,7 @@ export function preset(x) {
     result[k] = x[k];
     result[k + "Auto"] = x[k + "Auto"];
   }
+  if (x.schedule) result.schedule = rules(x.schedule);
   return result;
 }
 export function readQuota(obj, partial = false) {
@@ -52,7 +54,11 @@ export function decide(q, now, manual = false) {
   if (q.guard > now) return ["已尝试，等待下一窗口", q.guard];
   return ["send", 0];
 }
-export async function cycle(s, cmd, { run, save, marker, now = Date.now }) {
+export async function cycle(
+  s,
+  cmd,
+  { run, save, marker, now = Date.now, slots, report = () => {} },
+) {
   const manual = pools.includes(cmd) || cmd === "both";
   const key = marker();
   if (s.key !== key) {
@@ -63,10 +69,12 @@ export async function cycle(s, cmd, { run, save, marker, now = Date.now }) {
   const targets = pools.filter((k) =>
     manual
       ? cmd === "both" || cmd === k
-      : cmd === "tick" &&
-        s.enabled &&
-        s.config[k + "Auto"] &&
-        (s.rows[k]?.next || 0) <= now(),
+      : slots
+        ? !!slots[k]
+        : cmd === "tick" &&
+          s.enabled &&
+          s.config[k + "Auto"] &&
+          (s.rows[k]?.next || 0) <= now(),
   );
   if (cmd === "tick" && !targets.length) return;
   const quotas = readQuota(await run("usage", "--json"), true);
@@ -86,9 +94,18 @@ export async function cycle(s, cmd, { run, save, marker, now = Date.now }) {
   for (const k of targets) {
     check();
     const r = s.rows[k];
-    const [why] = decide(r, now(), manual);
+    const slot = slots?.[k];
+    if (slot && slot.rule.mode !== "reset") r.slot = slot.time;
+    const missed =
+      slot &&
+      (slot.rule.mode === "reset"
+        ? !allowed(slot.rule, now())
+        : now() - slot.time > 300000);
+    const [why] = missed ? ["已过允许时段"] : decide(r, now(), manual);
     const name = k === "gemini" ? "Gemini" : "Claude";
     if (why !== "send") {
+      report(k, "跳过", why);
+      save();
       result.push(name + " · " + why);
       continue;
     }
@@ -102,6 +119,7 @@ export async function cycle(s, cmd, { run, save, marker, now = Date.now }) {
       mode: manual ? "手动" : "自动",
       status: "等待额度回读",
     });
+    report(k, "未确认", "请求已提交，等待返回");
     save();
     try {
       await run(
@@ -115,9 +133,10 @@ export async function cycle(s, cmd, { run, save, marker, now = Date.now }) {
         "Reply only OK. Do not use tools.",
       );
       r.result = "请求成功";
-    } catch {
-      r.result = "未确认，请检查 agy 登录和模型可用性";
+    } catch (e) {
+      r.result = e.safeReason || "未确认，请检查 agy 登录和模型可用性";
     }
+    report(k, r.result === "请求成功" ? "成功" : "未确认", r.result, true);
     save();
     result.push(name + " · " + r.result);
   }

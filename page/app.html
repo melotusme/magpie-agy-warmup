@@ -74,10 +74,46 @@
         <button class="primary" id="both">预热当前双池</button>
       </section>
       <div class="poolControls"></div>
+      <details id="log">
+        <summary>预热历史 <small>最近 500 条 · 本机时间</small></summary>
+        <section id="events">
+          <div class="tools">
+            <input
+              id="hsearch"
+              type="search"
+              placeholder="账号、模型或原因"
+              aria-label="搜索历史"
+            />
+            <select id="hplan" aria-label="额度池">
+              <option value="">全部池</option>
+            </select>
+            <select id="hfilter" aria-label="结果">
+              <option value="">全部结果</option>
+              <option>成功</option>
+              <option>跳过</option>
+              <option>未确认</option>
+              <option>失败</option>
+            </select>
+            <select id="hmode" aria-label="触发方式">
+              <option value="">全部方式</option>
+              <option>手动</option>
+              <option>自动</option>
+            </select>
+            <select id="hsort" aria-label="历史排序">
+              <option value="checked">时间</option>
+              <option value="user">账号</option>
+              <option value="plan">额度池</option>
+              <option value="status">结果</option>
+            </select>
+            <button id="hdir"></button>
+          </div>
+          <div class="records"></div>
+        </section>
+      </details>
       <details>
         <summary>预热模型与跨设备配置</summary>
         <p>
-          只同步模型名称和两个分池开关。拉取后先预览，再保存到本机。自动预热总开关由本机独立控制。
+          同步模型和一份双池计划模板。拉取后先保存，再在账号的预热计划里选择「套用模板」。总开关、账号及其计划分配只留在本机。
         </p>
         <form>
           <label
@@ -91,10 +127,8 @@
               required
               pattern="claude-[a-z0-9.\-]+"
           /></label>
-          <p>
-            可在终端用 agy models
-            核对可用模型。分池开关只影响当前登录账号的自动预热。
-          </p>
+          <p>可在终端用 agy models 核对可用模型。发布会公开模板的时间设置。</p>
+          <p id="shared"></p>
           <div id="preview"></div>
           <footer>
             <button type="button" id="pull">从 GitHub 拉取预设</button
@@ -116,6 +150,72 @@
           ><button id="confirm" class="primary">确认</button>
         </footer>
       </dialog>
+      <dialog id="planner">
+        <div class="line">
+          <h2>预热计划</h2>
+          <button id="closePlan" aria-label="关闭计划">关闭</button>
+        </div>
+        <p id="who"></p>
+        <div class="quick">
+          <button data-quick="reset">重置后立即</button
+          ><button data-quick="work">工作日 06–23 时</button
+          ><button data-quick="daily">每日三次</button
+          ><button data-quick="lead">按使用时间倒推</button
+          ><button data-quick="off">关闭双池</button
+          ><button id="useTemplate">套用模板</button>
+        </div>
+        <div id="fields"></div>
+        <p class="help">
+          按本机时间，周一至周五算工作日。每次先查额度，只有五小时剩余 100%
+          且周额度可用时才会发送。定时任务最多延后 5
+          分钟。每次请求消耗真实额度。
+        </p>
+        <label
+          ><input id="all" type="checkbox" />
+          应用到全部账号（包括停用账号，启用后才会执行）</label
+        >
+        <label
+          ><input id="share" type="checkbox" /> 同时保存为本机共享模板（发布到
+          GitHub 需单独确认）</label
+        >
+        <p id="feedback" class="warn" role="alert"></p>
+        <footer>
+          <button id="copy">Gemini 复制到 Claude</button
+          ><button class="primary" id="savePlan">保存计划</button>
+        </footer>
+      </dialog>
+      <template id="poolForm"
+        ><fieldset>
+          <legend></legend>
+          <select class="mode" aria-label="计划模式">
+            <option value="off">关闭自动预热</option>
+            <option value="reset">重置后立即预热</option>
+            <option value="daily">每日定时</option>
+            <option value="lead">按使用时间倒推</option>
+          </select>
+          <label class="days"
+            ><input class="weekdays" type="checkbox" /> 仅工作日</label
+          >
+          <div class="range">
+            <label><input type="checkbox" class="limited" /> 限定时段</label>
+            <div class="bounds">
+              <input type="time" class="start" aria-label="开始时间" /> 至
+              <input type="time" class="end" aria-label="结束时间" />
+            </div>
+          </div>
+          <label class="fixed"
+            ><span></span
+            ><input class="times" placeholder="06:00, 11:00, 16:00"
+          /></label>
+          <label class="early"
+            >提前分钟数（1–300）<input
+              type="number"
+              class="lead"
+              min="1"
+              max="300"
+          /></label>
+          <small class="hint"></small></fieldset
+      ></template>
       <div id="tip" hidden></div>
     </main>
   </body>

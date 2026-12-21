@@ -1,3 +1,4 @@
+import { due, legacy, install, migrate } from "./schedule.mjs";
 import { directory, accountEnv, monitor, probeTier } from "./accounts.mjs";
 import { startWithRetry } from "./startup.mjs";
 import { execFile } from "node:child_process";
@@ -109,18 +110,27 @@ export function serve(dir, port, token) {
       return 0;
     }
   }
-  async function run(...args) {
+  async function run(a, ...args) {
+    let reason = "AGY 未确认请求，请检查模型和登录状态";
     try {
       const { stdout } = await exec("agy", args, {
-        env,
+        env: accountEnv(a, env),
         cwd,
         timeout: 95000,
         maxBuffer: 1024 * 1024,
       });
       const obj = JSON.parse(stdout);
       if (obj.status === "SUCCESS") return obj;
-    } catch {}
-    throw Error("无法读取 agy，请检查安装、登录和网络");
+      if (/quota|limit reached/i.test(obj.response))
+        reason = "服务端拒绝，额度受限";
+      else if (/auth|login|sign.in/i.test(obj.response))
+        reason = "登录失效或需要验证";
+    } catch (e) {
+      if (e.killed) reason = "AGY 请求超时，结果未确认";
+      if (e.code === "ENOENT") reason = "未找到 agy 命令";
+      if (e.message === "missing home") reason = "账号隔离目录不可用";
+    }
+    throw Object.assign(Error(reason), { safeReason: reason });
   }
   const s = existsSync(path)
     ? JSON.parse(readFileSync(path, "utf8"))
@@ -150,26 +160,133 @@ export function serve(dir, port, token) {
       return result;
     },
   });
-  let busy = false,
-    retry = 0;
-  async function act(cmd, data) {
-    if (busy) throw Error("上一次操作仍在进行");
+  if (!s.schedules && active()) {
+    migrate(s, active());
+    save();
+  }
+  let busy = false;
+  const available = (a) => a.valid && a.on;
+  function describe(a) {
+    const schedule = s.schedules?.[a.id] || legacy();
+    const job = s.jobs?.[a.id] || { rows: {} };
+    const next = {};
+    const paused = !a.valid
+      ? "映射异常"
+      : !a.on
+        ? "账号停用"
+        : !s.enabled
+          ? "总开关关闭"
+          : "";
+    for (const k of pools) {
+      const time = due(schedule[k], job.rows[k]);
+      next[k] = time && !paused ? Math.max(job.retry || 0, time) : 0;
+    }
+    return { ...a, schedule, next, paused };
+  }
+  function record(id, pool, mode, status, reason, replace = false) {
+    const entry = {
+      id,
+      pool,
+      mode,
+      status,
+      reason,
+      at: Date.now(),
+      model: s.config[pool],
+    };
+    if (replace) s.history.shift();
+    s.history.unshift(entry);
+    s.history.length = Math.min(s.history.length, 500);
+  }
+  async function dispatch(a, cmd) {
+    const manual = cmd !== "tick";
+    if (!a || !available(a)) {
+      if (manual) throw Error("账号停用或映射异常，请先检查 AGY 登录");
+      return;
+    }
+    const desc = describe(a),
+      slots = {};
+    const job = (s.jobs[a.id] ??= { rows: {} });
+    const now = Date.now();
+    if (!manual) {
+      for (const k of pools) {
+        const time = desc.next[k];
+        if (time && time <= now)
+          slots[k] = {
+            time: due(desc.schedule[k], job.rows[k], now),
+            rule: desc.schedule[k],
+          };
+      }
+      if (!Object.keys(slots).length) return;
+    }
+    const mark = marker();
+    const valid = () =>
+      marker() === mark &&
+      list().some(
+        (x) =>
+          x.id === a.id &&
+          available(x) &&
+          x.home === a.home &&
+          x.current === a.current,
+      );
+    const mode = manual ? "手动" : "自动";
+    job.config = s.config;
+    job.key = a.id;
+    try {
+      const result = await cycle(job, cmd, {
+        run: (...args) => run(a, ...args),
+        save,
+        marker: () => (valid() ? a.id : NaN),
+        slots: manual ? undefined : slots,
+        report: (k, ...args) => record(a.id, k, mode, ...args),
+      });
+      job.retry = 0;
+      save();
+      return result;
+    } catch (e) {
+      const reason = !valid()
+        ? "账号已切换，任务中止"
+        : e.safeReason || "AGY 额度返回异常，请检查登录状态";
+      job.retry = Date.now() + 180000;
+      for (const k of pools)
+        if (manual ? cmd === "both" || k === cmd : slots[k])
+          record(a.id, k, mode, "失败", reason);
+      save();
+      if (manual) throw Error(reason);
+    }
+  }
+  async function act(cmd, data = {}) {
+    if (busy) throw Error("上一次操作仍在进行，请稍后重试");
     busy = true;
     try {
+      if (!s.schedules) {
+        migrate(s, active());
+        save();
+      }
       if (cmd === "settings") {
         const cfg = preset(data.config);
         if (typeof data.enabled !== "boolean") throw Error("无效的开关");
         s.config = cfg;
         s.enabled = data.enabled;
-        for (const r of Object.values(s.rows)) r.next = 0;
         save();
         return "已保存本机设置";
+      }
+      if (cmd === "schedule") {
+        const count = install(
+          s,
+          list(),
+          data.id,
+          data.plan,
+          data.all === true,
+          data.share === true,
+        );
+        save();
+        return "已保存 " + count + " 个账号的预热计划";
       }
       if (cmd === "publish") {
         try {
           return await publish(s.config);
         } catch {
-          throw Error("发布失败，请确认 gh 已登录仓库所有者并有写入权限。");
+          throw Error("发布失败，请检查 gh 登录及仓库权限");
         }
       }
       if (cmd === "pull") {
@@ -179,34 +296,14 @@ export function serve(dir, port, token) {
           throw Error("拉取失败，请检查网络或 GitHub CLI 登录");
         }
       }
-      const owner = active();
-      if (!owner && list().length) throw Error("无法确定当前账号");
-      if (s.owner !== owner) {
-        if (s.owner || !owner || s.key !== marker()) {
-          s.rows = {};
-          s.checked = 0;
-        }
-        s.owner = owner;
+      if (cmd === "tick") {
+        for (const a of list()) await dispatch(a, cmd);
+        return;
       }
-      const result = await cycle(s, cmd, {
-        run,
-        save,
-        marker: () => (active() === owner ? marker() : NaN),
-      });
-      if (result !== undefined) {
-        s.error = "";
-        save();
-        retry = 0;
-      }
-      return result || "额度已更新";
-    } catch (e) {
-      if (!["settings", "pull", "publish"].includes(cmd)) {
-        retry = Date.now() + 180000;
-        s.error = "额度读取失败，检查 agy usage --json 或登录状态。";
-        save();
-        throw Error(s.error);
-      }
-      throw e;
+      return await dispatch(
+        list().find((a) => a.id === (data.id || active())),
+        cmd,
+      );
     } finally {
       busy = false;
     }
@@ -266,12 +363,11 @@ export function serve(dir, port, token) {
         return json({
           enabled: s.enabled,
           config: s.config,
-          error: s.error,
           busy,
-          changed: s.key !== marker(),
           defaults,
-          accounts: accounts.cards(),
-          rows: s.key === marker() && active() === s.owner ? s.rows : {},
+          accounts: accounts.cards().map(describe),
+          history: s.history || [],
+          rows: s.jobs?.[active()]?.rows || {},
         });
       const cmd = url.pathname.slice(1);
       if (cmd === "accounts") {
@@ -294,7 +390,7 @@ export function serve(dir, port, token) {
         }
       }
       if (
-        ![...pools, "both", "refresh", "settings", "pull", "publish"].includes(
+        ![...pools, "both", "schedule", "settings", "pull", "publish"].includes(
           cmd,
         )
       )
@@ -307,7 +403,7 @@ export function serve(dir, port, token) {
     },
   });
   const timer = setInterval(() => {
-    if (s.enabled && !busy && Date.now() >= retry) act("tick").catch(() => {});
+    if (s.enabled && !busy) act("tick").catch(() => {});
   }, 30000);
   return {
     stop() {
