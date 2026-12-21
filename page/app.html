@@ -18,6 +18,17 @@
         </div>
         <button id="refresh">刷新全部</button>
       </header>
+      <div id="message" role="status"></div>
+      <section class="hero">
+        <div>
+          <label class="switch"
+            ><input type="checkbox" role="switch" id="auto" /><i></i
+            ><b id="autoState">自动预热</b></label
+          >
+          <p id="summary">连接本机服务中…</p>
+        </div>
+        <div id="overview"></div>
+      </section>
       <section id="accounts" aria-label="Google 账号额度">
         <div class="tools">
           <input
@@ -32,8 +43,11 @@
           <select id="filter" aria-label="状态">
             <option value="">所有状态</option>
             <option value="current">当前</option>
-            <option value="on">已启用</option>
-            <option value="off">已停用</option>
+            <option value="on">账号已启用</option>
+            <option value="off">账号已停用</option>
+            <option value="scheduled">预热已开启</option>
+            <option value="paused">预热已暂停</option>
+            <option value="unplanned">未开预热</option>
             <option value="failed">刷新失败</option>
             <option value="low">额度耗尽</option>
           </select>
@@ -62,17 +76,10 @@
           ><button id="last">末页</button>
         </nav>
       </section>
-      <div id="message" role="status"></div>
-      <section class="hero">
-        <div>
-          <label class="switch"
-            ><input type="checkbox" role="switch" id="auto" /><i></i
-            ><b>自动预热</b></label
-          >
-          <p id="summary">连接本机服务中…</p>
-        </div>
-        <button class="primary" id="both">当前双池 5H</button>
-      </section>
+      <div class="manualHead">
+        <b>当前账号 · 手动预热</b
+        ><button class="primary" id="both">双池 5H 预热</button>
+      </div>
       <div class="poolControls"></div>
       <details id="log">
         <summary>预热历史 <small>最近 500 条 · 本机时间</small></summary>

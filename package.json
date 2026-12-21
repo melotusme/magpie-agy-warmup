@@ -1,6 +1,6 @@
 {
   "name": "magpie-agy-warmup",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Warm Gemini and Claude quota windows with per-account Antigravity CLI schedules",
   "type": "module",
   "main": "index.mjs",

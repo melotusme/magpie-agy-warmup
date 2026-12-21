@@ -265,7 +265,7 @@ nav,
   flex-wrap: wrap;
 }
 .tools {
-  margin: 22px 0 14px;
+  margin: 14px 0;
 }
 .tools input {
   flex: 1;
@@ -413,8 +413,8 @@ progress::-moz-progress-bar {
   text-decoration: none;
 }
 .hero {
-  margin: 0;
-  border-radius: 14px 14px 0 0;
+  margin: 18px 0;
+  border-radius: 14px;
 }
 .poolControls {
   background: var(--panel);
@@ -611,4 +611,91 @@ input[type="checkbox"] {
 }
 [data-window="week"] {
   background: var(--wash);
+}
+
+#message:empty {
+  display: none;
+}
+.hero.disabled,
+.manualHead {
+  background: var(--panel);
+  border-color: var(--line);
+}
+.manualHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 20px 0;
+  margin-top: 18px;
+  border-radius: 14px 14px 0 0;
+}
+#overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(108px, 1fr));
+  gap: 8px;
+}
+.signal {
+  display: grid;
+  gap: 2px;
+  background: var(--panel);
+  color: var(--muted);
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+}
+.signal span {
+  font-size: 12px;
+}
+.live {
+  color: var(--teal);
+  background: var(--wash);
+}
+.signal.live,
+.badge.live {
+  background: #11695c;
+  color: white;
+  border-color: transparent;
+}
+.signal span::before {
+  content: "";
+  display: inline-block;
+  margin-right: 6px;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  vertical-align: 1px;
+}
+.held {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 10%, var(--panel));
+}
+.window {
+  padding: 8px 11px;
+  border-radius: 9px;
+  margin-bottom: 7px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.window small {
+  font-size: 12px;
+  display: block;
+  margin-top: 2px;
+}
+#tip {
+  z-index: 10;
+}
+@media (max-width: 810px) {
+  #overview {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero {
+    padding: 14px;
+  }
+  .signal {
+    padding: 7px 10px;
+  }
 }

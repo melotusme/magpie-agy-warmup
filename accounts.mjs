@@ -233,7 +233,7 @@ export function probeTier(env, cwd) {
     });
     send(1, "initialize", {
       protocolVersion: 1,
-      clientInfo: { name: "agy-warmup", version: "1.3.0" },
+      clientInfo: { name: "agy-warmup", version: "1.3.1" },
       clientCapabilities: {
         terminal: false,
         fs: { readTextFile: false, writeTextFile: false },

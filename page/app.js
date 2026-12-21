@@ -58,11 +58,78 @@ function edit(config) {
         .join(" / ")
     : "";
 }
+function plansFor(a) {
+  return Object.keys(names).flatMap((k) =>
+    ["five", "week"].map((type) => {
+      const base = a.schedule[k],
+        rule = type === "five" ? base : base.weekly;
+      const time = a.windows?.[k]?.[type] || 0;
+      const configured = !!rule && rule.mode !== "off";
+      return {
+        k,
+        type,
+        rule,
+        time,
+        configured,
+        active: configured && !a.paused && time > 0,
+        label: names[k] + (type === "five" ? " 5H" : " 周"),
+      };
+    }),
+  );
+}
+function planStatus(a) {
+  const plans = plansFor(a);
+  return plans.some((p) => p.active)
+    ? "scheduled"
+    : plans.some((p) => p.configured)
+      ? "paused"
+      : "unplanned";
+}
+function overview() {
+  const { enabled, accounts } = state;
+  $("#auto").checked = enabled;
+  $("#autoState").textContent = "自动预热 · " + (enabled ? "已开启" : "已关闭");
+  $(".hero").classList.toggle("disabled", !enabled);
+  const plans = accounts.flatMap(plansFor),
+    active = plans.filter((p) => p.active);
+  const paused = plans.filter((p) => p.configured && !p.active).length;
+  const count = accounts.filter((a) => planStatus(a) === "scheduled").length;
+  $("#summary").textContent = enabled
+    ? count +
+      " 个账号参与 · " +
+      active.length +
+      " 项计划生效" +
+      (paused ? " · " + paused + " 项暂停" : "")
+    : "已停止自动检查 · 保留 " + paused + " 项计划";
+  const box = $("#overview");
+  const signature = JSON.stringify(plans.map((p) => [p.configured, p.active]));
+  if (box.dataset.signature === signature) return;
+  box.dataset.signature = signature;
+  box.replaceChildren();
+  for (const k in names)
+    for (const type of ["five", "week"]) {
+      const group = plans.filter((p) => p.k === k && p.type === type);
+      const n = group.filter((p) => p.active).length,
+        held = group.filter((p) => p.configured && !p.active).length;
+      const badge = add(
+        box,
+        "span",
+        "signal " + (n ? "live" : held ? "held" : ""),
+      );
+      add(badge, "strong", "", names[k] + (type === "five" ? " 5H" : " 周"));
+      add(badge, "span", "", n ? "已开 " + n : held ? "暂停 " + held : "未开");
+      bindTip(
+        badge,
+        "全部 Google 账号中，" +
+          n +
+          " 个账号已开启此计划，" +
+          held +
+          " 个暂停。到点检查额度，实际发送结果见预热历史。",
+      );
+    }
+}
 function render() {
-  $("#auto").checked = state.enabled;
-  $("#summary").textContent = state.enabled
-    ? "按各账号计划执行 · 仅在 Magpie 运行期间生效"
-    : "已暂停 · 仍可手动预热当前账号";
+  overview();
   for (const k in names) {
     const q = state.rows[k],
       box = $("#controls-" + k);
@@ -211,6 +278,9 @@ async function update() {
     else if ($("#message").textContent === "正在检查额度或预热…")
       message("检查完成");
   } catch {
+    $("#autoState").textContent = "自动预热 · 连接中断";
+    $("#summary").textContent = "下方为上次读取的状态";
+    $("#auto").disabled = true;
     message("连接失败，请从本机 Magpie 重新打开插件。", true);
   }
 }
@@ -307,6 +377,25 @@ function card(root, a, refresh) {
   bindTip(email, a.user);
   if (a.current) add(title, "span", "badge now", "当前");
   if (!a.on) add(title, "span", "badge", "已停用");
+  const status = planStatus(a);
+  const enabled = plansFor(a).filter((p) => p.configured);
+  const badge = add(
+    title,
+    "span",
+    "badge " + (status === "scheduled" ? "live" : enabled.length ? "held" : ""),
+    status === "scheduled"
+      ? "预热已开 · " + enabled.length
+      : enabled.length
+        ? "预热暂停"
+        : "未开预热",
+  );
+  bindTip(
+    badge,
+    enabled.length
+      ? enabled.map((p) => p.label + " · " + ruleTime(p.rule)).join("；") +
+          (a.paused ? "。" + a.paused : "")
+      : "该账号未设置自动预热计划。",
+  );
   const meta = add(box, "div", "meta");
   const plan = add(meta, "span", "badge tier", a.plan || "套餐未知");
   bindTip(
@@ -345,40 +434,57 @@ function card(root, a, refresh) {
   if (!count)
     add(box, "p", "none", a.refreshing ? "正在读取额度…" : "暂无额度数据");
   const plans = add(box, "div", "planlines");
-  add(plans, "small", "planhead", "下次预热检查 · 本机时间");
-  for (const k in names) {
-    const rule = a.schedule[k];
-    const limit = rule.minWeek ?? 10,
+  for (const p of enabled) {
+    const { k, type, time, rule, active } = p;
+    const limit = a.schedule[k].minWeek ?? 10,
       left = a.rows?.[k]?.week?.left;
-    for (const [type, label, r] of [
-      ["week", "周", rule.weekly],
-      ["five", "5H", rule],
-    ]) {
-      const line = add(plans, "div", "line");
-      const time = a.windows?.[k]?.[type];
-      const low = type === "five" && (left === 0 || left < limit / 100);
-      add(line, "small", "", names[k] + " · " + label);
-      const status =
-        !r || r.mode === "off"
-          ? "已关闭"
-          : a.paused || (time > Date.now() ? date(time) : "等待检查");
-      const info = add(
-        line,
-        "b",
-        low && time ? "warn" : "",
-        (low && time ? "周额度保护中 · " : "") + status,
-      );
-      bindTip(
-        info,
-        ruleTime(r) +
-          (type === "five"
-            ? " · 周剩余为零或低于 " +
-              limit +
-              "% 时跳过，等于非零保护线可发送。"
-            : " · 周剩余 100% 时才尝试。"),
-      );
-    }
+    const low = type === "five" && (left === 0 || left < limit / 100);
+    const row = add(
+      plans,
+      "div",
+      "window " + (active && !low ? "live" : "held"),
+    );
+    const heading = add(row, "div", "line");
+    add(heading, "strong", "", p.label);
+    add(
+      heading,
+      "strong",
+      "",
+      !active
+        ? "暂停 · " + (a.paused || "等待调度")
+        : low
+          ? "周额度保护中"
+          : "已开启",
+    );
+    add(
+      row,
+      "small",
+      "",
+      ruleTime(rule) +
+        (active
+          ? " · " + (time > Date.now() ? "下次检查 " + date(time) : "等待检查")
+          : ""),
+    );
+    bindTip(
+      row,
+      (type === "five"
+        ? "周剩余为零或低于 " +
+          limit +
+          "% 时跳过，达到非零保护线且 5H 满额才自动发送。"
+        : "周剩余 100% 时才尝试，每个周窗口最多一次。") +
+        (active ? "本机下次检查时间 " + stamp(time) : "计划已保留，当前暂停。"),
+    );
   }
+  const off = plansFor(a).filter((p) => !p.configured);
+  if (off.length)
+    add(
+      plans,
+      "small",
+      "planhead",
+      enabled.length
+        ? "已关闭 · " + off.map((p) => p.label).join("、")
+        : "未开启自动预热 · 可在预热计划中设置",
+    );
   const bottom = add(box, "div", "bottom");
   const note = add(
     bottom,
@@ -462,6 +568,7 @@ function cardList(key, refresh, history = false) {
             (!mode.value || a.mode === mode.value)
           );
         const match = {
+          [planStatus(a)]: true,
           current: a.current,
           on: a.on,
           off: !a.on,
