@@ -4,39 +4,49 @@ export function rules(input) {
   const out = {};
   for (const key of ["gemini", "claude"]) {
     const p = input?.[key];
-    if (!["off", "reset", "daily", "lead"].includes(p?.mode))
-      throw Error("请选择预热模式");
-    const r = { mode: p.mode, weekdays: p.weekdays === true };
-    if (r.mode === "reset" && p.start) {
-      if (
-        typeof p.start !== "string" ||
-        typeof p.end !== "string" ||
-        !clock.test(p.start) ||
-        !clock.test(p.end) ||
-        p.start === p.end
-      )
-        throw Error("请设置不同的起止时间");
-      r.start = p.start;
-      r.end = p.end;
-    }
-    if (r.mode === "daily" || r.mode === "lead") {
-      if (
-        !Array.isArray(p.times) ||
-        !p.times.length ||
-        p.times.length > 24 ||
-        !p.times.every((t) => typeof t === "string" && clock.test(t))
-      )
-        throw Error("请用 24 小时制填写 1 至 24 个时间，例如 06:00,11:00");
-      r.times = [...new Set(p.times)].sort();
-      if (r.mode === "lead") {
-        if (!Number.isInteger(p.lead) || p.lead < 1 || p.lead > 300)
-          throw Error("提前时间应为 1 至 300 分钟");
-        r.lead = p.lead;
-      }
+    const r = timing(p);
+    if (p.weekly !== undefined) r.weekly = timing(p.weekly);
+    if (p.minWeek !== undefined) {
+      if (!Number.isInteger(p.minWeek) || p.minWeek < 0 || p.minWeek > 100)
+        throw Error("周额度阈值须为 0 到 100 的整数");
+      r.minWeek = p.minWeek;
     }
     out[key] = r;
   }
   return out;
+}
+function timing(p) {
+  if (!["off", "reset", "daily", "lead"].includes(p?.mode))
+    throw Error("请选择预热模式");
+  const r = { mode: p.mode, weekdays: p.weekdays === true };
+  if (r.mode === "reset" && p.start) {
+    if (
+      typeof p.start !== "string" ||
+      typeof p.end !== "string" ||
+      !clock.test(p.start) ||
+      !clock.test(p.end) ||
+      p.start === p.end
+    )
+      throw Error("请设置不同的起止时间");
+    r.start = p.start;
+    r.end = p.end;
+  }
+  if (r.mode === "daily" || r.mode === "lead") {
+    if (
+      !Array.isArray(p.times) ||
+      !p.times.length ||
+      p.times.length > 24 ||
+      !p.times.every((t) => typeof t === "string" && clock.test(t))
+    )
+      throw Error("请用 24 小时制填写 1 至 24 个时间，例如 06:00,11:00");
+    r.times = [...new Set(p.times)].sort();
+    if (r.mode === "lead") {
+      if (!Number.isInteger(p.lead) || p.lead < 1 || p.lead > 300)
+        throw Error("提前时间应为 1 至 300 分钟");
+      r.lead = p.lead;
+    }
+  }
+  return r;
 }
 export function legacy(config = {}) {
   return rules(
@@ -113,12 +123,24 @@ export function install(s, accounts, id, plan, all, share) {
     const job = s.jobs[a.id];
     if (job) {
       job.retry = 0;
-      for (const r of Object.values(job.rows)) r.next = 0;
+      for (const r of Object.values(job.rows)) {
+        r.next = 0;
+        if (r.weekJob) r.weekJob.next = 0;
+      }
     }
   }
   if (share) {
     s.config.schedule = clean;
-    for (const k in clean) s.config[k + "Auto"] = clean[k].mode !== "off";
+    for (const k in clean)
+      s.config[k + "Auto"] =
+        clean[k].mode !== "off" ||
+        !!(clean[k].weekly && clean[k].weekly.mode !== "off");
   }
   return targets.length;
+}
+
+export function checks(plan, row = {}, now = Date.now()) {
+  const five = due(plan, row, now);
+  const week = due(plan.weekly, row.weekJob, now);
+  return { five, week };
 }

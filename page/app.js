@@ -132,16 +132,19 @@ function ask(k, id) {
     "向 " +
     target.user +
     " 的 " +
-    (names[k] || "Gemini 和 Claude") +
-    " 各发送一条短请求，消耗真实额度。额度用尽的池会跳过。";
+    (k.endsWith("-week")
+      ? names[k.split("-")[0]] + " 周预热（仅周满额）"
+      : (names[k] || "Gemini 和 Claude") + " 5H 预热") +
+    " 各发送一条短请求，消耗真实额度。额度用尽或周剩余低于保护线的池会跳过。";
   $("dialog").showModal();
 }
 for (const k in names) {
   const box = document.createElement("div");
   box.id = "controls-" + k;
   box.innerHTML =
-    "<b></b><small></small><button>手动预热 " + names[k] + "</button>";
+    "<b></b><small></small><button>手动 5H 预热</button><button>手动周预热</button>";
   $(".poolControls").append(box);
+  box.lastElementChild.onclick = () => ask(k + "-week");
   box.querySelector("button").onclick = () => ask(k);
 }
 $("#auto").onchange = (e) => settings(state.config, e.target.checked);
@@ -344,25 +347,37 @@ function card(root, a, refresh) {
   const plans = add(box, "div", "planlines");
   add(plans, "small", "planhead", "下次预热检查 · 本机时间");
   for (const k in names) {
-    const line = add(plans, "div", "line");
-    const time = a.next[k];
-    const status =
-      a.paused ||
-      (!time
-        ? "已关闭"
-        : time <= Date.now()
-          ? "等待检查"
-          : date(time) + " · " + timeLeft(time).replace("后重置", "后"));
-    add(line, "small", "", names[k]);
-    const info = add(line, "b", "", status);
-    bindTip(
-      info,
-      describeRule(a.schedule[k]) +
-        " · " +
-        (time
-          ? "预计下次预热检查 " + stamp(time) + "，实际发送取决于当时额度。"
-          : status),
-    );
+    const rule = a.schedule[k];
+    const limit = rule.minWeek ?? 10,
+      left = a.rows?.[k]?.week?.left;
+    for (const [type, label, r] of [
+      ["week", "周", rule.weekly],
+      ["five", "5H", rule],
+    ]) {
+      const line = add(plans, "div", "line");
+      const time = a.windows?.[k]?.[type];
+      const low = type === "five" && (left === 0 || left < limit / 100);
+      add(line, "small", "", names[k] + " · " + label);
+      const status =
+        !r || r.mode === "off"
+          ? "已关闭"
+          : a.paused || (time > Date.now() ? date(time) : "等待检查");
+      const info = add(
+        line,
+        "b",
+        low && time ? "warn" : "",
+        (low && time ? "周额度保护中 · " : "") + status,
+      );
+      bindTip(
+        info,
+        ruleTime(r) +
+          (type === "five"
+            ? " · 周剩余为零或低于 " +
+              limit +
+              "% 时跳过，等于非零保护线可发送。"
+            : " · 周剩余 100% 时才尝试。"),
+      );
+    }
   }
   const bottom = add(box, "div", "bottom");
   const note = add(
@@ -389,7 +404,7 @@ function card(root, a, refresh) {
   );
   const planBtn = add(bottom, "button", "schedule", "预热计划");
   planBtn.onclick = () => openPlan(a);
-  const manual = add(bottom, "button", "warm", "预热双池");
+  const manual = add(bottom, "button", "warm", "双池 5H");
   manual.disabled = !a.valid || !a.on;
   manual.onclick = () => ask("both", a.id);
   const btn = add(
@@ -581,6 +596,17 @@ function template(cfg) {
   );
 }
 function describeRule(r) {
+  return (
+    "周 " +
+    ruleTime(r?.weekly) +
+    " · 5H " +
+    ruleTime(r) +
+    " · 周保护 " +
+    (r?.minWeek ?? 10) +
+    "%"
+  );
+}
+function ruleTime(r) {
   if (!r || r.mode === "off") return "关闭";
   const days = r.weekdays ? "工作日 " : "每天 ";
   if (r.mode === "reset")
@@ -596,75 +622,119 @@ const editor = $("#planner"),
 let editing;
 function openPlan(a) {
   editing = a.id;
+  $("#scope").value = "five";
   $("#who").textContent = a.user + " · " + (a.plan || "套餐未知");
   $("#all").checked = $("#share").checked = false;
   $("#feedback").textContent = "";
   for (const k in names) forms[k].set(a.schedule[k]);
   editor.showModal();
 }
-for (const k in names) {
-  const box = $("#poolForm").content.firstElementChild.cloneNode(true);
-  $("#fields").append(box);
-  const el = (cls) => box.querySelector("." + cls);
-  box.querySelector("legend").textContent = names[k];
-  const show = () => {
-    const mode = el("mode").value;
-    el("days").hidden = mode === "off";
-    el("range").hidden = mode !== "reset";
-    el("bounds").hidden = !el("limited").checked;
-    el("fixed").hidden = !["daily", "lead"].includes(mode);
-    el("early").hidden = mode !== "lead";
-    el("fixed").querySelector("span").textContent =
-      mode === "lead" ? "预计使用时间（逗号分隔）" : "预热时间（逗号分隔）";
-    el("hint").textContent =
-      mode === "reset"
-        ? "可跨午夜，结束时刻不执行。"
-        : mode === "lead"
-          ? "按使用日判断工作日，可提前到前一天。"
-          : mode === "daily"
-            ? "时间使用 24 小时制。"
-            : "仅保留手动预热。";
-  };
-  el("mode").onchange = el("limited").onchange = show;
-  forms[k] = {
-    set(r) {
-      el("mode").value = r.mode;
-      el("weekdays").checked = !!r.weekdays;
-      el("limited").checked = !!r.start;
-      el("start").value = r.start || "06:00";
-      el("end").value = r.end || "23:00";
-      el("times").value = r.times?.join(", ") || "06:00, 11:00, 16:00";
-      el("lead").value = r.lead || 60;
-      show();
-    },
-    get() {
+for (const weekly of [true, false])
+  for (const k in names) {
+    const box = $("#poolForm").content.firstElementChild.cloneNode(true);
+    $("#fields").append(box);
+    const el = (cls) => box.querySelector("." + cls);
+    box.querySelector("legend").textContent =
+      names[k] + (weekly ? " · 周预热" : " · 5H 预热");
+    box.dataset.pool = k;
+    box.dataset.window = weekly ? "week" : "five";
+    el("threshold").hidden = el("levels").hidden = weekly;
+    const show = () => {
       const mode = el("mode").value;
-      const r = { mode, weekdays: el("weekdays").checked };
-      if (mode === "reset" && el("limited").checked) {
-        r.start = el("start").value;
-        r.end = el("end").value;
-        if (!r.start || !r.end || r.start === r.end)
-          throw Error("请设置不同的起止时间");
-      }
-      if (["daily", "lead"].includes(mode))
-        r.times = el("times")
-          .value.trim()
-          .split(/[,，\s]+/);
-      if (mode === "lead") r.lead = Number(el("lead").value);
-      return r;
-    },
+      el("days").hidden = mode === "off";
+      el("range").hidden = mode !== "reset";
+      el("bounds").hidden = !el("limited").checked;
+      el("fixed").hidden = !["daily", "lead"].includes(mode);
+      el("early").hidden = mode !== "lead";
+      el("fixed").querySelector("span").textContent =
+        mode === "lead" ? "预计使用时间（逗号分隔）" : "预热时间（逗号分隔）";
+      el("hint").textContent =
+        mode === "reset"
+          ? "可跨午夜，结束时刻不执行。"
+          : mode === "lead"
+            ? "按使用日判断工作日，可提前到前一天。"
+            : mode === "daily"
+              ? "时间使用 24 小时制。"
+              : "仅保留手动预热。";
+    };
+    for (const b of box.querySelectorAll("[data-level]"))
+      b.onclick = () => {
+        el("minWeek").value = b.dataset.level;
+      };
+    el("mode").onchange = el("limited").onchange = show;
+    forms[k] ??= {};
+    forms[k][weekly ? "week" : "five"] = {
+      set(r, keepLimit = false) {
+        if (!keepLimit) el("minWeek").value = r.minWeek ?? 10;
+        el("mode").value = r.mode;
+        el("weekdays").checked = !!r.weekdays;
+        el("limited").checked = !!r.start;
+        el("start").value = r.start || "06:00";
+        el("end").value = r.end || "23:00";
+        el("times").value = r.times?.join(", ") || "06:00, 11:00, 16:00";
+        el("lead").value = r.lead || 60;
+        show();
+      },
+      get() {
+        const mode = el("mode").value;
+        const minWeek = el("minWeek").valueAsNumber;
+        if (!Number.isInteger(minWeek) || minWeek < 0 || minWeek > 100)
+          throw Error("周保护线须为 0 到 100 的整数");
+        const r = { mode, weekdays: el("weekdays").checked };
+        if (!weekly) r.minWeek = minWeek;
+        if (mode === "reset" && el("limited").checked) {
+          r.start = el("start").value;
+          r.end = el("end").value;
+          if (!r.start || !r.end || r.start === r.end)
+            throw Error("请设置不同的起止时间");
+        }
+        if (["daily", "lead"].includes(mode))
+          r.times = el("times")
+            .value.trim()
+            .split(/[,，\s]+/);
+        if (mode === "lead") r.lead = Number(el("lead").value);
+        return r;
+      },
+    };
+  }
+for (const f of Object.values(forms)) {
+  f.set = (r) => {
+    f.five.set(r);
+    f.week.set(r.weekly ?? { mode: "off" });
   };
+  f.get = () => ({ ...f.five.get(), weekly: f.week.get() });
 }
 for (const btn of document.querySelectorAll("[data-quick]"))
   btn.onclick = () => {
     const mode = btn.dataset.quick;
     const rule =
-      mode === "work"
-        ? { mode: "reset", weekdays: true, start: "06:00", end: "23:00" }
-        : mode === "lead"
-          ? { mode, times: ["09:00"], lead: 60 }
-          : { mode };
-    for (const f of Object.values(forms)) f.set(rule);
+      mode === "morning"
+        ? { mode: "daily", weekdays: true, times: ["06:30"] }
+        : mode === "three"
+          ? {
+              mode: "daily",
+              weekdays: true,
+              times: ["06:30", "11:30", "16:30"],
+            }
+          : mode === "work"
+            ? { mode: "reset", weekdays: true, start: "06:30", end: "23:00" }
+            : mode === "lead"
+              ? { mode, times: ["09:00"], lead: 60 }
+              : { mode };
+    if (mode === "split") {
+      const morning = { mode: "daily", weekdays: true, times: ["06:30"] },
+        off = { mode: "off" };
+      forms.gemini.five.set(morning, true);
+      forms.gemini.week.set(off);
+      forms.claude.five.set(off, true);
+      forms.claude.week.set(morning);
+      return;
+    }
+    const scope = $("#scope").value;
+    for (const f of Object.values(forms)) {
+      if (scope !== "weekly") f.five.set(rule, true);
+      if (scope !== "five") f.week.set(rule);
+    }
   };
 $("#copy").onclick = () => {
   try {

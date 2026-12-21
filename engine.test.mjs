@@ -108,3 +108,65 @@ test("weekly-only account skips unsupported warmup requests", async () => {
   assert.deepEqual(t.calls, []);
   assert.equal(t.s.rows.gemini.week.left, 1);
 });
+test("weekly floor applies to manual and timed 5h, equality allowed", async () => {
+  for (const cmd of ["both", "tick"]) {
+    const t = example();
+    t.buckets[1].remaining_fraction = 0.099;
+    t.buckets[3].remaining_fraction = 0.1;
+    t.f.schedule = { gemini: { minWeek: 10 }, claude: { minWeek: 10 } };
+    if (cmd === "tick")
+      t.f.slots = Object.fromEntries(
+        ["gemini", "claude"].map((k) => [
+          k,
+          [{ time: t.f.now(), rule: { mode: "daily" } }],
+        ]),
+      );
+    await t.run(cmd);
+    assert.deepEqual(t.calls, [defaults.claude]);
+  }
+  const t = example();
+  t.f.schedule = { gemini: { minWeek: 0 }, claude: { minWeek: 20 } };
+  t.buckets[1].remaining_fraction = 0;
+  t.buckets[3].remaining_fraction = 0.15;
+  await t.run("both");
+  assert.deepEqual(t.calls, []);
+});
+test("weekly and 5h share one dispatch and persist distinct reservations", async () => {
+  const t = example();
+  const tick = () => {
+    t.f.slots = {
+      claude: [true, false].map((weekly) => ({
+        weekly,
+        time: t.f.now(),
+        rule: { mode: "daily" },
+      })),
+    };
+    return t.run("tick");
+  };
+  t.buckets[3].reset_time = new Date(t.f.now() + 168 * hour).toISOString();
+  assert.match(await tick(), /周 \+ 5H/);
+  assert.deepEqual(t.calls, [defaults.claude]);
+  assert.equal(t.s.rows.claude.weekJob.slot, t.s.rows.claude.slot);
+  t.advance(24 * hour);
+  t.f.slots = {
+    claude: [{ weekly: true, time: t.f.now(), rule: { mode: "daily" } }],
+  };
+  await t.run("tick");
+  assert.equal(t.calls.length, 1);
+  t.advance(144 * hour);
+  await tick();
+  assert.equal(t.calls.length, 2);
+});
+test("weekly manual skips in-use week and depleted 5h, supports week-only quotas", async () => {
+  const t = example();
+  t.f.weeklyManual = true;
+  t.buckets[3].remaining_fraction = 0.99;
+  await t.run("claude");
+  t.buckets[3].remaining_fraction = 1;
+  t.buckets[2].remaining_fraction = 0;
+  await t.run("claude");
+  assert.equal(t.calls.length, 0);
+  t.buckets.splice(2, 1);
+  await t.run("claude");
+  assert.deepEqual(t.calls, [defaults.claude]);
+});

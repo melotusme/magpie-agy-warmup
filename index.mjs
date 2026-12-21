@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { due, legacy, install, migrate } from "./schedule.mjs";
+import { checks, legacy, install, migrate } from "./schedule.mjs";
 import { directory, accountEnv, monitor, probeTier } from "./accounts.mjs";
 import { startWithRetry } from "./startup.mjs";
 import { execFile } from "node:child_process";
@@ -172,7 +172,8 @@ export function serve(dir, port, token) {
   function describe(a) {
     const schedule = s.schedules?.[a.id] || legacy();
     const job = s.jobs?.[a.id] || { rows: {} };
-    const next = {};
+    const next = {},
+      windows = {};
     const paused = !a.valid
       ? "映射异常"
       : !a.on
@@ -181,10 +182,14 @@ export function serve(dir, port, token) {
           ? "总开关关闭"
           : "";
     for (const k of pools) {
-      const time = due(schedule[k], job.rows[k]);
-      next[k] = time && !paused ? Math.max(job.retry || 0, time) : 0;
+      const times = checks(schedule[k], job.rows[k]);
+      for (const w in times)
+        times[w] = times[w] && !paused ? Math.max(job.retry || 0, times[w]) : 0;
+      windows[k] = times;
+      next[k] = Math.min(...Object.values(times).filter(Boolean)) || 0;
+      if (!Number.isFinite(next[k])) next[k] = 0;
     }
-    return { ...a, schedule, next, paused };
+    return { ...a, schedule, next, windows, paused };
   }
   function record(id, pool, mode, status, reason, replace = false) {
     const entry = {
@@ -212,12 +217,15 @@ export function serve(dir, port, token) {
     const now = Date.now();
     if (!manual) {
       for (const k of pools) {
-        const time = desc.next[k];
-        if (time && time <= now)
-          slots[k] = {
-            time: due(desc.schedule[k], job.rows[k], now),
-            rule: desc.schedule[k],
-          };
+        if (!desc.next[k] || desc.next[k] > now) continue;
+        const plan = desc.schedule[k],
+          times = checks(plan, job.rows[k], now);
+        const entries = [];
+        if (times.week && times.week <= now)
+          entries.push({ weekly: true, time: times.week, rule: plan.weekly });
+        if (times.five && times.five <= now)
+          entries.push({ time: times.five, rule: plan });
+        if (entries.length) slots[k] = entries;
       }
       if (!Object.keys(slots).length) return;
     }
@@ -235,11 +243,13 @@ export function serve(dir, port, token) {
     job.config = s.config;
     job.key = a.id;
     try {
-      const result = await cycle(job, cmd, {
+      const result = await cycle(job, cmd.replace(/-week$/, ""), {
         run: (...args) => run(a, ...args),
         save,
         marker: () => (valid() ? a.id : NaN),
         slots: manual ? undefined : slots,
+        schedule: desc.schedule,
+        weeklyManual: cmd.endsWith("-week"),
         report: (k, ...args) => record(a.id, k, mode, ...args),
       });
       job.retry = 0;
@@ -251,7 +261,9 @@ export function serve(dir, port, token) {
         : e.safeReason || "AGY 额度返回异常，请检查登录状态";
       job.retry = Date.now() + 180000;
       for (const k of pools)
-        if (manual ? cmd === "both" || k === cmd : slots[k])
+        if (
+          manual ? cmd === "both" || k === cmd.replace(/-week$/, "") : slots[k]
+        )
           record(a.id, k, mode, "失败", reason);
       save();
       if (manual) throw Error(reason);
@@ -320,7 +332,9 @@ export function serve(dir, port, token) {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      "default-src 'self'; connect-src " + origin + "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' wails: http://127.0.0.1:* http://localhost:* http://wails.localhost https://wails.localhost",
+      "default-src 'self'; connect-src " +
+      origin +
+      "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' wails: http://127.0.0.1:* http://localhost:* http://wails.localhost https://wails.localhost",
   };
   const json = (data, status = 200) => Response.json(data, { headers, status });
   const assets = {
@@ -395,9 +409,16 @@ export function serve(dir, port, token) {
         }
       }
       if (
-        ![...pools, "both", "schedule", "settings", "pull", "publish"].includes(
-          cmd,
-        )
+        ![
+          ...pools,
+          "gemini-week",
+          "claude-week",
+          "both",
+          "schedule",
+          "settings",
+          "pull",
+          "publish",
+        ].includes(cmd)
       )
         return json({}, 404);
       try {

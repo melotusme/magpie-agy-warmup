@@ -91,3 +91,21 @@ test("scheduled dispatch targets just one pool and never retries same slot", asy
   assert.equal(history.at(-1)[1], "成功");
   assert.equal(due(daily, state.rows.gemini, now), at(21, 11));
 });
+test("weekday 06:30 and weekly schedule are independent", () => {
+  const morning = { mode: "daily", weekdays: true, times: ["06:30"] };
+  const plan = rules({
+    gemini: { ...morning, minWeek: 10 },
+    claude: { mode: "off", weekly: morning, minWeek: 10 },
+  });
+  assert.equal(due(plan.claude, {}, at(21, 6, 30)), 0);
+  assert.equal(due(plan.claude.weekly, {}, at(18, 6, 36)), at(21, 6, 30));
+  assert.equal(due(plan.gemini, {}, at(19)), at(21, 6, 30));
+  for (const minWeek of [-1, 101, 2.5, null, "10"])
+    assert.throws(() => rules({ ...plan, gemini: { ...morning, minWeek } }));
+  assert.throws(() =>
+    rules({
+      ...plan,
+      claude: { mode: "off", weekly: { mode: "daily", times: [] } },
+    }),
+  );
+});

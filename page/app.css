@@ -407,7 +407,7 @@ progress::-moz-progress-bar {
   grid-column: 1/-1;
 }
 .warn {
-  color: var(--red);
+  color: #bb4a24;
 }
 [data-tip] {
   text-decoration: none;
@@ -479,7 +479,7 @@ progress::-moz-progress-bar {
 }
 #fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(285px, 100%), 1fr));
   gap: 12px;
 }
 fieldset {
@@ -573,4 +573,42 @@ input[type="checkbox"] {
   display: block;
   font-size: 12px;
   margin-bottom: 4px;
+}
+.threshold {
+  font-size: 13px;
+  color: var(--muted);
+}
+.minWeek {
+  margin: 5px 0;
+  width: 100%;
+}
+.levels {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+}
+.levels button {
+  font-size: 12px;
+  padding: 4px 9px;
+}
+[data-quick="split"] {
+  background: var(--teal);
+  color: var(--panel);
+}
+.rule {
+  display: block;
+  font-size: 12px;
+  margin: 0 0 6px;
+}
+.planlines .warn {
+  color: #bb4a24;
+}
+
+.quick select {
+  font-weight: 600;
+  color: var(--teal);
+}
+[data-window="week"] {
+  background: var(--wash);
 }
