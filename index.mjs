@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { due, legacy, install, migrate } from "./schedule.mjs";
 import { directory, accountEnv, monitor, probeTier } from "./accounts.mjs";
 import { startWithRetry } from "./startup.mjs";
@@ -8,6 +9,7 @@ import {
   readFileSync,
   writeFileSync,
   renameSync,
+  unlinkSync,
   statSync,
   existsSync,
 } from "node:fs";
@@ -137,8 +139,13 @@ export function serve(dir, port, token) {
     : { enabled: false, config: defaults, rows: {} };
   s.config = preset(s.config);
   function save() {
-    writeFileSync(path + ".tmp", JSON.stringify(s), { mode: 0o600 });
-    renameSync(path + ".tmp", path);
+    const tmp = path + "." + randomBytes(12).toString("hex") + ".tmp";
+    try {
+      writeFileSync(tmp, JSON.stringify(s), { mode: 0o600, flag: "wx" });
+      renameSync(tmp, path);
+    } finally {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    }
   }
   const list = directory(dir);
   const active = () => list().find((a) => a.current)?.id;
@@ -160,10 +167,6 @@ export function serve(dir, port, token) {
       return result;
     },
   });
-  if (!s.schedules && active()) {
-    migrate(s, active());
-    save();
-  }
   let busy = false;
   const available = (a) => a.valid && a.on;
   function describe(a) {
@@ -402,6 +405,18 @@ export function serve(dir, port, token) {
       }
     },
   });
+  // A replacement host may start before the old listener releases the port.
+  // Only a successfully bound service may persist its migration.
+  try {
+    const current = active();
+    if (!s.schedules && current) {
+      migrate(s, current);
+      save();
+    }
+  } catch (error) {
+    server.stop(true);
+    throw error;
+  }
   const timer = setInterval(() => {
     if (s.enabled && !busy) act("tick").catch(() => {});
   }, 30000);

@@ -84,3 +84,70 @@ test("temporary port conflict recovers without restart", () => {
   assert.equal(tries, 2);
   service.stop();
 });
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  mkdirSync,
+  readdirSync,
+} from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { serve } from "./index.mjs";
+test(
+  "a blocked host cannot write the migration, the new listener migrates once",
+  { skip: !globalThis.Bun },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "agy-test-"));
+    const held = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response(),
+    });
+    const port = held.port,
+      folder = join(root, "agy-warmup"),
+      path = join(folder, "state.json");
+    let service;
+    try {
+      mkdirSync(folder);
+      const data = JSON.stringify({
+        enabled: false,
+        config: JSON.parse(readFileSync("preset.json", "utf8")),
+        rows: {},
+      });
+      writeFileSync(path, data);
+      writeFileSync(
+        join(root, "logins.json"),
+        JSON.stringify([
+          {
+            user: "fixture",
+            agent: "plugin:agy-cli",
+            home: "agy-cli#first",
+            on: true,
+          },
+        ]),
+      );
+      writeFileSync(
+        join(root, "plugin-auth.json"),
+        JSON.stringify({ "agy-cli#first": { metadata: { email: "fixture" } } }),
+      );
+      assert.throws(() => serve(root, port, "test"), /in use/);
+      assert.equal(readFileSync(path, "utf8"), data);
+      await held.stop(true);
+      service = serve(root, port, "test");
+      assert.equal(
+        Object.keys(JSON.parse(readFileSync(path, "utf8")).schedules).length,
+        1,
+      );
+      assert.equal(
+        readdirSync(folder).some((x) => x.endsWith(".tmp")),
+        false,
+      );
+    } finally {
+      service?.stop();
+      await held.stop(true);
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
