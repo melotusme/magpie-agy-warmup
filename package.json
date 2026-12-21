@@ -1,12 +1,14 @@
 {
   "name": "magpie-agy-warmup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Warm Gemini and Claude quota windows with the current Antigravity CLI account",
   "type": "module",
   "main": "index.mjs",
   "files": [
     "index.mjs",
     "engine.mjs",
+    "accounts.mjs",
+    "startup.mjs",
     "preset.json",
     "page"
   ],
@@ -16,8 +18,8 @@
     "agy"
   ],
   "scripts": {
-    "test": "node --test engine.test.mjs",
-    "check": "node --check index.mjs && node --check engine.mjs && node --check page/app.js && node --check page/boot.js"
+    "test": "node --test *.test.mjs",
+    "check": "node --check accounts.mjs && node --check startup.mjs && node --check index.mjs && node --check engine.mjs && node --check page/app.js && node --check page/boot.js"
   },
   "magpie": {
     "name": "AGY Warmup",

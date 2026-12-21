@@ -14,27 +14,37 @@ export function preset(x) {
   }
   return result;
 }
-export function readQuota(obj) {
+export function readQuota(obj, partial = false) {
   const data = obj.command.data.groups.flatMap((g) => g.buckets);
   function bucket(id) {
     const b = data.find((b) => b.id === id);
+    if (!b && partial) return null;
     const left = b?.remaining_fraction,
       reset = Date.parse(b?.reset_time) || 0;
     if (!Number.isFinite(left) || left < 0 || left > 1)
       throw Error("额度字段不完整");
     return { left, reset };
   }
-  return Object.fromEntries(
+  const result = Object.fromEntries(
     pools.map((k) => {
       const prefix = k === "gemini" ? "gemini" : "3p";
       return [
         k,
-        { ...bucket(prefix + "-5h"), week: bucket(prefix + "-weekly") },
+        {
+          left: null,
+          reset: 0,
+          ...bucket(prefix + "-5h"),
+          week: bucket(prefix + "-weekly"),
+        },
       ];
     }),
   );
+  if (!Object.values(result).some((q) => q.left != null || q.week))
+    throw Error("无可用窗口");
+  return result;
 }
 export function decide(q, now, manual = false) {
+  if (q.left == null || !q.week) return ["未提供完整窗口", now + hour];
   if (q.week.left === 0) return ["周额度已耗尽", q.week.reset];
   if (q.left === 0) return ["五小时额度已耗尽", q.reset];
   if (manual) return ["send", 0];
@@ -59,7 +69,7 @@ export async function cycle(s, cmd, { run, save, marker, now = Date.now }) {
         (s.rows[k]?.next || 0) <= now(),
   );
   if (cmd === "tick" && !targets.length) return;
-  const quotas = readQuota(await run("usage", "--json"));
+  const quotas = readQuota(await run("usage", "--json"), true);
   function check() {
     if (key !== marker()) throw Error("账号切换中，请刷新");
   }

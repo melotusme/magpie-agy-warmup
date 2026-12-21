@@ -11,15 +11,27 @@
     return;
   }
   const base = "http://127.0.0.1:" + Number(o.port || 3517) + "/";
-  for (let i = 0; i < 30; i++) {
+  const msg = document.querySelector("#msg");
+  for (let i = 0; ; i++) {
+    if (i === 4) {
+      msg.textContent =
+        "等待本机服务启动，请检查端口 " +
+        Number(o.port || 3517) +
+        " 是否被占用。";
+      const retry = document.createElement("button");
+      retry.textContent = "重新连接";
+      retry.onclick = () => location.reload();
+      msg.after(retry);
+    }
     try {
       const res = await fetch(base + "health", {
-        mode: "no-cors",
+        cache: "no-store",
         signal: AbortSignal.timeout(600),
       });
-      if (res) break;
+      if (res.ok && (await res.json()).service === "agy-warmup") break;
+      throw Error();
     } catch {
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, Math.min(150 * 2 ** i, 3000)));
     }
   }
   location.replace(

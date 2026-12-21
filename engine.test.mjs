@@ -100,3 +100,11 @@ test("reject malformed quotas and preset, discard unrelated fields", () => {
   assert.throws(() => preset({ ...defaults, gemini: "--help" }));
   assert.deepEqual(preset({ ...defaults, enabled: true }), defaults);
 });
+test("weekly-only account skips unsupported warmup requests", async () => {
+  const t = example();
+  t.buckets.splice(2);
+  t.buckets.shift();
+  await t.run("both");
+  assert.deepEqual(t.calls, []);
+  assert.equal(t.s.rows.gemini.week.left, 1);
+});

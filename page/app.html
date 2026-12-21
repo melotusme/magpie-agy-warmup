@@ -14,10 +14,55 @@
         <img src="icon.svg" width="44" alt="" />
         <div>
           <h1>AGY 双池预热</h1>
-          <small>本机 agy · 跟随当前登录账号</small>
+          <small>Google 账号 · AGY 剩余额度</small>
         </div>
-        <button id="refresh">刷新额度</button>
+        <button id="refresh">刷新全部</button>
       </header>
+      <section id="accounts" aria-label="Google 账号额度">
+        <div class="tools">
+          <input
+            type="search"
+            placeholder="搜索账号或套餐"
+            aria-label="搜索账号或套餐"
+            id="search"
+          />
+          <select id="plan" aria-label="账号类型">
+            <option value="">所有套餐</option>
+          </select>
+          <select id="filter" aria-label="状态">
+            <option value="">所有状态</option>
+            <option value="current">当前</option>
+            <option value="on">已启用</option>
+            <option value="off">已停用</option>
+            <option value="failed">刷新失败</option>
+            <option value="low">额度耗尽</option>
+          </select>
+          <select id="sort" aria-label="排序字段">
+            <option value="current">当前账号</option>
+            <option value="user">账号</option>
+            <option value="plan">套餐</option>
+            <option value="checked">获取时间</option>
+            <option value="gemini">Gemini 5h</option>
+            <option value="geminiWeek">Gemini 周</option>
+            <option value="claude">Claude 5h</option>
+            <option value="claudeWeek">Claude 周</option>
+          </select>
+          <button id="dir"></button>
+        </div>
+        <div class="grid"></div>
+        <nav>
+          <span id="range"></span
+          ><select id="size" aria-label="每页条数">
+            <option>10</option>
+            <option>20</option>
+            <option>50</option>
+            <option>100</option></select
+          ><button id="first">首页</button><button id="prev">上一页</button
+          ><span id="pages"></span><button id="next">下一页</button
+          ><button id="last">末页</button>
+        </nav>
+      </section>
+      <div id="message" role="status"></div>
       <section class="hero">
         <div>
           <label class="switch"
@@ -26,43 +71,9 @@
           >
           <p id="summary">连接本机服务中…</p>
         </div>
-        <button class="primary" id="both">手动预热双池</button>
+        <button class="primary" id="both">预热当前双池</button>
       </section>
-      <div class="meta"><small id="stamp"></small><small>本机时间</small></div>
-      <div class="grid"></div>
-      <template id="card"
-        ><article>
-          <div class="line">
-            <h2></h2>
-            <label class="switch"
-              ><input type="checkbox" role="switch" /><i></i>自动</label
-            >
-          </div>
-          <p class="desc"></p>
-          <div class="line">
-            <strong></strong><small>五小时剩余</small
-            ><small class="status"></small>
-          </div>
-          <progress max="1"></progress>
-          <div class="line">
-            <span
-              tabindex="0"
-              data-tip="AGY 返回的本轮 5 小时额度重置时间。空闲时该时间可能随查询向后移动。"
-              >窗口重置</span
-            ><b class="reset"></b>
-          </div>
-          <div class="line">
-            <span
-              tabindex="0"
-              data-tip="同一额度池内所有模型共享的每周剩余额度。周额度用完后会跳过预热。"
-              >本周剩余</span
-            ><b class="week"></b>
-          </div>
-          <div class="line"><span>上次预热</span><b class="last"></b></div>
-          <p class="result"></p>
-          <button class="manual"></button></article
-      ></template>
-      <div id="message" role="status"></div>
+      <div class="poolControls"></div>
       <details>
         <summary>预热模型与跨设备配置</summary>
         <p>
@@ -80,7 +91,10 @@
               required
               pattern="claude-[a-z0-9.\-]+"
           /></label>
-          <p>可在终端用 agy models 核对可用模型。分池开关在卡片上直接生效。</p>
+          <p>
+            可在终端用 agy models
+            核对可用模型。分池开关只影响当前登录账号的自动预热。
+          </p>
           <div id="preview"></div>
           <footer>
             <button type="button" id="pull">从 GitHub 拉取预设</button

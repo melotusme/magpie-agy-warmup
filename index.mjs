@@ -1,3 +1,5 @@
+import { directory, accountEnv, monitor, probeTier } from "./accounts.mjs";
+import { startWithRetry } from "./startup.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
@@ -128,6 +130,26 @@ export function serve(dir, port, token) {
     writeFileSync(path + ".tmp", JSON.stringify(s), { mode: 0o600 });
     renameSync(path + ".tmp", path);
   }
+  const list = directory(dir);
+  const active = () => list().find((a) => a.current)?.id;
+  const accounts = monitor({
+    list,
+    save,
+    state: s,
+    marker,
+    plan: (a) => probeTier(accountEnv(a, env), cwd),
+    query: async (a) => {
+      const { stdout } = await exec("agy", ["usage", "--json"], {
+        env: accountEnv(a, env),
+        cwd,
+        timeout: 45000,
+        maxBuffer: 1024 * 1024,
+      });
+      const result = JSON.parse(stdout);
+      if (result.status !== "SUCCESS") throw Error();
+      return result;
+    },
+  });
   let busy = false,
     retry = 0;
   async function act(cmd, data) {
@@ -157,7 +179,20 @@ export function serve(dir, port, token) {
           throw Error("拉取失败，请检查网络或 GitHub CLI 登录");
         }
       }
-      const result = await cycle(s, cmd, { run, save, marker });
+      const owner = active();
+      if (!owner && list().length) throw Error("无法确定当前账号");
+      if (s.owner !== owner) {
+        if (s.owner || !owner || s.key !== marker()) {
+          s.rows = {};
+          s.checked = 0;
+        }
+        s.owner = owner;
+      }
+      const result = await cycle(s, cmd, {
+        run,
+        save,
+        marker: () => (active() === owner ? marker() : NaN),
+      });
       if (result !== undefined) {
         s.error = "";
         save();
@@ -201,7 +236,11 @@ export function serve(dir, port, token) {
       const url = new URL(req.url);
       if (req.headers.get("host") !== url.host || url.origin !== origin)
         return json({}, 403);
-      if (url.pathname === "/health") return json({ ok: true });
+      if (url.pathname === "/health")
+        return Response.json(
+          { service: "agy-warmup" },
+          { headers: { ...headers, "Access-Control-Allow-Origin": "*" } },
+        );
       if (Object.hasOwn(assets, url.pathname) && req.method === "GET") {
         const [name, type] = assets[url.pathname];
         return new Response(file("page/" + name), {
@@ -224,8 +263,36 @@ export function serve(dir, port, token) {
       )
         return json({}, 403);
       if (url.pathname === "/status")
-        return json({ ...s, busy, changed: s.key !== marker(), defaults });
+        return json({
+          enabled: s.enabled,
+          config: s.config,
+          error: s.error,
+          busy,
+          changed: s.key !== marker(),
+          defaults,
+          accounts: accounts.cards(),
+          rows: s.key === marker() && active() === s.owner ? s.rows : {},
+        });
       const cmd = url.pathname.slice(1);
+      if (cmd === "accounts") {
+        try {
+          const { id, staleOnly } = await req.json();
+          const { count, failed } = await accounts.refresh(
+            id,
+            staleOnly === true,
+          );
+          return json({
+            result: count
+              ? failed
+                ? "刷新成功 " + (count - failed) + " 个，失败 " + failed + " 个"
+                : "已更新 " + count + " 个账号的额度"
+              : "",
+            failed,
+          });
+        } catch {
+          return json({ error: "账号刷新失败，请重试" }, 400);
+        }
+      }
       if (
         ![...pools, "both", "refresh", "settings", "pull", "publish"].includes(
           cmd,
@@ -253,10 +320,12 @@ export default {
   id: "magpie-agy-warmup",
   async server(input, o = {}) {
     if (!running && /^[a-f0-9]{64}$/.test(o.token))
-      running = serve(
-        input?.directory || join(homedir(), ".config", "magpie"),
-        Number(o.port || 3517),
-        o.token,
+      running = startWithRetry(() =>
+        serve(
+          input?.directory || join(homedir(), ".config", "magpie"),
+          Number(o.port || 3517),
+          o.token,
+        ),
       );
     return {};
   },
